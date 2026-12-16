@@ -244,38 +244,50 @@ static NSImage *FocusTomatoImage(void) {
 
     [image lockFocus];
 
+    // lockFocus 后默认坐标系原点在左下、Y 轴向上；这里先平移再翻转 Y，
+    // 让坐标系变成"左上角原点、Y 向下"，下面就可以按直觉摆放各部件。
+    NSAffineTransform *flip = [NSAffineTransform transform];
+    [flip translateXBy:0 yBy:size.height];
+    [flip scaleXBy:1.0 yBy:-1.0];
+    [flip concat];
+
+    // 果实主体（偏下，占满大部分画布）
     NSColor *red = [NSColor colorWithCalibratedRed:0.94 green:0.42 blue:0.36 alpha:1.0];
-    NSBezierPath *body = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2, 3, 14, 13)];
+    NSBezierPath *body = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2, 4.5, 14, 11.5)];
     [red setFill];
     [body fill];
 
     NSColor *green = [NSColor colorWithCalibratedRed:0.31 green:0.61 blue:0.41 alpha:1.0];
+    // 左叶：从顶部中心向左上方展开
     NSBezierPath *leaf = [NSBezierPath bezierPath];
-    [leaf moveToPoint:NSMakePoint(9, 7)];
-    [leaf lineToPoint:NSMakePoint(5, 4)];
-    [leaf lineToPoint:NSMakePoint(9, 5.5)];
+    [leaf moveToPoint:NSMakePoint(9, 5.5)];
+    [leaf lineToPoint:NSMakePoint(4.5, 2.5)];
+    [leaf lineToPoint:NSMakePoint(9, 4.2)];
     [leaf closePath];
     [green setFill];
     [leaf fill];
 
+    // 右叶：从顶部中心向右上方展开
     NSBezierPath *leaf2 = [NSBezierPath bezierPath];
-    [leaf2 moveToPoint:NSMakePoint(9, 7)];
-    [leaf2 lineToPoint:NSMakePoint(13, 4)];
-    [leaf2 lineToPoint:NSMakePoint(9, 5.5)];
+    [leaf2 moveToPoint:NSMakePoint(9, 5.5)];
+    [leaf2 lineToPoint:NSMakePoint(13.5, 2.5)];
+    [leaf2 lineToPoint:NSMakePoint(9, 4.2)];
     [leaf2 closePath];
     [green setFill];
     [leaf2 fill];
 
+    // 茎：顶部正中向上
     NSBezierPath *stem = [NSBezierPath bezierPath];
-    [stem moveToPoint:NSMakePoint(9, 6.5)];
-    [stem lineToPoint:NSMakePoint(9, 3.5)];
+    [stem moveToPoint:NSMakePoint(9, 4.5)];
+    [stem lineToPoint:NSMakePoint(9, 2.2)];
     [stem setLineWidth:1.4];
     [stem setLineCapStyle:NSLineCapStyleRound];
     [green setStroke];
     [stem stroke];
 
+    // 高光：果实的左上区域
     NSColor *shine = [NSColor colorWithWhite:1.0 alpha:0.55];
-    NSBezierPath *highlight = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(5, 9, 3, 2)];
+    NSBezierPath *highlight = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(4.8, 6.5, 3, 2)];
     [shine setFill];
     [highlight fill];
 
