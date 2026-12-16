@@ -336,6 +336,7 @@
   }
 
   .settings { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .settings[hidden] { display: none !important; }
   .settings-title { margin-bottom: 10px; font-size: 13px; font-weight: 700; }
   .settings-title span { color: var(--muted); font-weight: 500; }
   .fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -624,7 +625,7 @@
 
           <p class="message" id="message" aria-live="polite">准备开始一轮专注</p>
 
-          <section class="settings">
+          <section class="settings" id="durationSettings">
             <div class="settings-title">自定义时长 <span>（分钟）</span></div>
             <div class="fields">
               <label>专注
@@ -789,6 +790,7 @@
     round: document.getElementById('round'),
     phaseBadge: document.getElementById('phaseBadge'),
     modeSwitch: document.getElementById('modeSwitch'),
+    durationSettings: document.getElementById('durationSettings'),
     timerWrap: document.getElementById('timerWrap'),
     ringProgress: document.getElementById('ringProgress'),
     controls: document.getElementById('controls'),
@@ -1464,6 +1466,11 @@
     setText(el.message, message);
     if (el.startBtn.disabled !== running) el.startBtn.disabled = running;
     if (el.pauseBtn.disabled !== !running) el.pauseBtn.disabled = !running;
+
+    // 正计时无时长上限，隐藏"自定义时长"整块；倒计时恢复显示
+    if (el.durationSettings) {
+      if (el.durationSettings.hidden !== isUp) el.durationSettings.hidden = isUp;
+    }
 
     // 终止按钮只在正计时出现；累计时长为 0 时不可点
     if (el.controls && el.controls.dataset.mode !== data.countMode) {
