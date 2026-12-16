@@ -1,0 +1,2137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>专注钟</title>
+<style>
+  :root {
+    --bg: #f6f7fb;
+    --card: #ffffff;
+    --text: #1e2433;
+    --muted: #7b8498;
+    --line: #edf0f6;
+    --shadow: 0 18px 60px rgba(35, 42, 68, 0.10);
+
+    --focus: #ef6a5b;
+    --focus-soft: #fff0ed;
+    --short: #3f9ae0;
+    --short-soft: #eaf5ff;
+    --long: #8a6de3;
+    --long-soft: #f2edff;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 22px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+      radial-gradient(circle at 10% 8%, rgba(239, 106, 91, 0.10), transparent 34%),
+      radial-gradient(circle at 90% 92%, rgba(138, 109, 227, 0.10), transparent 34%),
+      var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+      "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .shell {
+    width: min(100%, 1040px);
+    min-height: calc(100vh - 44px);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 14px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 12px 18px;
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex: none;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+  }
+
+  .brand-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--focus);
+    box-shadow: 0 0 0 5px var(--focus-soft);
+  }
+
+  .nav { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  .nav button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .nav button:hover { background: #f7f8fc; }
+  .nav button.active { background: var(--focus-soft); color: var(--focus); font-weight: 800; }
+  .nav-dot { width: 8px; height: 8px; border-radius: 50%; background: #cbd1de; flex: none; }
+  .nav button.active .nav-dot { background: var(--focus); }
+
+  .side-foot { display: none; }
+  .side-row { display: none; }
+  .side-note { display: none; }
+
+  .content { width: 100%; min-width: 0; }
+  .view[hidden] { display: none !important; }
+
+  .panel {
+    padding: 26px;
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: 26px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+
+  .timer-panel { max-width: 520px; margin: 0 auto; }
+  .stats-panel, .tasks-panel, .garden-panel { max-width: 700px; margin: 0 auto; }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .panel-head h2 { margin: 0; font-size: 19px; font-weight: 800; }
+
+  .counter { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .counter strong { margin: 0 2px; color: var(--focus); font-size: 18px; }
+
+  .task-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    align-items: end;
+    padding: 10px;
+    margin-bottom: 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #fafbfd;
+  }
+
+  .task-field { min-width: 0; }
+  .task-field > span {
+    display: block;
+    margin-bottom: 5px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .task-field select,
+  .modal-field input,
+  .modal-field select,
+  .fields input {
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .task-field select:focus,
+  .modal-field input:focus,
+  .modal-field select:focus,
+  .fields input:focus {
+    border-color: var(--focus);
+    box-shadow: 0 0 0 3px var(--focus-soft);
+  }
+
+  .mini-btn {
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+
+  .mini-btn:hover { transform: translateY(-1px); background: #f7f8fc; }
+
+  .head-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .swatch-name { color: inherit; font-weight: inherit; }
+
+  .phase-badge {
+    display: table;
+    margin: 0 auto 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 700;
+    transition: background 0.25s ease, color 0.25s ease;
+  }
+
+  .phase-badge[data-phase="focus"] { background: var(--focus-soft); color: var(--focus); }
+  .phase-badge[data-phase="short"] { background: var(--short-soft); color: var(--short); }
+  .phase-badge[data-phase="long"]  { background: var(--long-soft);  color: var(--long); }
+
+  .timer-wrap {
+    position: relative;
+    width: 244px;
+    height: 244px;
+    margin: 0 auto 18px;
+    display: grid;
+    place-items: center;
+  }
+
+  .ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 12; stroke-linecap: round; }
+  .ring-track { stroke: #f0f2f7; }
+
+  .ring-progress {
+    stroke: var(--focus);
+    stroke-dasharray: 678.584;
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.2s linear, stroke 0.25s ease;
+  }
+
+  .timer-wrap[data-phase="focus"] .ring-progress { stroke: var(--focus); }
+  .timer-wrap[data-phase="short"] .ring-progress { stroke: var(--short); }
+  .timer-wrap[data-phase="long"]  .ring-progress { stroke: var(--long); }
+
+  .timer-text { position: relative; text-align: center; }
+
+  .time {
+    font-size: 62px;
+    line-height: 1;
+    font-weight: 900;
+    letter-spacing: -2px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sub { margin-top: 10px; font-size: 13px; color: var(--muted); }
+
+  .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+
+  .btn {
+    height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: #fff;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+  }
+
+  .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(35, 42, 68, 0.08); }
+  .btn:active:not(:disabled) { transform: translateY(0); }
+
+  .btn.primary {
+    border-color: transparent;
+    background: var(--focus);
+    color: #fff;
+    box-shadow: 0 8px 20px rgba(239, 106, 91, 0.25);
+  }
+
+  .btn.ghost { background: #fafbfd; }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; box-shadow: none; }
+
+  .message {
+    min-height: 18px;
+    margin: 12px 0 0;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  .settings { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .settings-title { margin-bottom: 10px; font-size: 13px; font-weight: 700; }
+  .settings-title span { color: var(--muted); font-weight: 500; }
+  .fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .fields label { display: block; font-size: 12px; color: var(--muted); }
+  .fields input { height: 36px; margin-top: 6px; font-size: 15px; }
+
+  .hint { margin: 11px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--muted); text-align: center; }
+
+  .period-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+
+  .period-tabs button {
+    flex: 1;
+    height: 32px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .period-tabs button.active { border-color: transparent; background: var(--focus-soft); color: var(--focus); }
+
+  .summary-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+
+  .summary-card {
+    padding: 10px 6px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fafbfd;
+    text-align: center;
+  }
+
+  .summary-card span { display: block; font-size: 11px; color: var(--muted); }
+  .summary-card b { display: block; margin-top: 3px; font-size: 17px; font-variant-numeric: tabular-nums; }
+  .summary-card small { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+
+  .donut-wrap { position: relative; width: 210px; height: 210px; margin: 16px auto 6px; }
+  .donut { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .donut circle { fill: none; stroke-width: 20; }
+  .donut-track { stroke: #f0f2f7; }
+  .donut-seg { stroke-linecap: butt; transition: stroke-dasharray 0.35s ease, stroke-dashoffset 0.35s ease; }
+
+  .donut-center {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .donut-center b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .donut-center span { margin-top: 3px; font-size: 11px; color: var(--muted); }
+
+  .breakdown { list-style: none; margin: 12px 0 0; padding: 0; max-height: 168px; overflow-y: auto; }
+  .breakdown li {
+    display: grid;
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+    gap: 9px;
+    align-items: center;
+    padding: 8px 2px;
+    border-bottom: 1px solid var(--line);
+  }
+  .breakdown li:last-child { border-bottom: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .breakdown .info { min-width: 0; }
+  .breakdown .info b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .breakdown .info small { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+  .breakdown .amount { text-align: right; }
+  .breakdown .amount b { display: block; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .breakdown .amount small { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+  .breakdown .empty { display: block; padding: 14px 0; color: var(--muted); font-size: 12px; text-align: center; border: 0; }
+
+  .tasks-list { display: flex; flex-direction: column; gap: 12px; }
+  .task-group { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .task-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    background: #fafbfd;
+  }
+  .task-group-head b { font-size: 13px; }
+  .task-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-top: 1px solid var(--line);
+  }
+  .task-row.active { background: var(--focus-soft); }
+  .task-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .color-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.04); }
+  .task-name { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-actions { display: flex; gap: 6px; flex: none; }
+
+  .row-btn {
+    padding: 4px 7px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .row-btn.current { border-color: transparent; background: var(--focus-soft); color: var(--focus); font-weight: 800; }
+  .empty-list { padding: 28px; border: 1px dashed var(--line); border-radius: 14px; color: var(--muted); font-size: 12.5px; text-align: center; }
+
+  .garden-hero {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 16px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #fff4f1, #f2edff);
+  }
+
+  .tomato-big { width: 64px; height: 64px; flex: none; }
+  .tomato-big svg, .garden-grid svg { display: block; width: 100%; height: auto; }
+  .garden-hero b { display: block; font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; }
+  .garden-hero span { display: block; margin-top: 6px; font-size: 13px; color: var(--muted); }
+  .garden-hero .hero-meta { margin-left: auto; text-align: right; }
+  .garden-hero .hero-meta b { font-size: 16px; }
+
+  .progress-card { margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: #fafbfd; }
+  .progress-head { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); }
+  .progress-head b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .progress-track { height: 10px; margin-top: 10px; border-radius: 999px; background: #f0f2f7; overflow: hidden; }
+  .progress-fill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, var(--focus), #f2b23e); transition: width 0.35s ease; }
+
+  .garden-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+    gap: 10px;
+    align-content: start;
+    min-height: 120px;
+    margin-top: 16px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: #fafbfd;
+  }
+
+  .garden-more { display: grid; place-items: center; height: 44px; color: var(--muted); font-size: 13px; font-weight: 800; }
+  .empty-garden { grid-column: 1 / -1; padding: 30px 0; color: var(--muted); font-size: 13px; text-align: center; }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(30, 36, 51, 0.34);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+  }
+
+  .modal-backdrop[hidden] { display: none !important; }
+
+  .modal {
+    width: min(94vw, 440px);
+    max-height: 86vh;
+    overflow-y: auto;
+    padding: 22px;
+    border-radius: 20px;
+    background: #fff;
+    box-shadow: 0 24px 70px rgba(30, 36, 51, 0.24);
+  }
+
+  .modal h3 { margin: 0 0 16px; font-size: 17px; }
+  .modal-field { display: block; margin-bottom: 12px; font-size: 12px; color: var(--muted); }
+  .modal-field > span { display: block; margin-bottom: 6px; }
+  .modal-field input, .modal-field select { height: 38px; margin-top: 6px; font-size: 14px; }
+  .modal-note { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+
+  .color-swatches {
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    gap: 9px;
+    padding: 2px;
+  }
+
+  .swatch {
+    width: 30px;
+    height: 30px;
+    border: 3px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--line);
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .swatch:hover { transform: scale(1.12); z-index: 1; }
+  .swatch.active { box-shadow: 0 0 0 3px rgba(30, 36, 51, 0.14), 0 0 0 1px var(--text); }
+
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .modal-error { min-height: 16px; margin: 8px 0 0; color: #d64545; font-size: 12px; }
+
+  @media (max-width: 860px) {
+    body { align-items: flex-start; }
+    .topbar { position: static; flex-wrap: wrap; gap: 10px; padding: 12px 14px; }
+    .nav { width: 100%; }
+    .panel { padding: 22px; }
+  }
+
+  @media (max-width: 520px) {
+    .task-bar { grid-template-columns: 1fr 1fr; }
+    .task-field { grid-column: 1 / -1; }
+    .summary-grid { grid-template-columns: 1fr; }
+    .time { font-size: 54px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-dot"></span>专注钟</div>
+      <nav class="nav" id="nav">
+        <button type="button" data-view="timer" class="active"><span class="nav-dot"></span>专注计时</button>
+        <button type="button" data-view="stats"><span class="nav-dot"></span>专注统计</button>
+        <button type="button" data-view="tasks"><span class="nav-dot"></span>事项合集</button>
+        <button type="button" data-view="garden"><span class="nav-dot"></span>番茄花园</button>
+      </nav>
+      <div class="side-foot">
+        <div class="side-row"><span>今日完成</span><b id="sideToday">0 次</b></div>
+        <div class="side-row"><span>小番茄</span><b id="sideTomato">0 个</b></div>
+        <div class="side-note" id="sideNote">时长、事项、合集和统计都保存在本机。</div>
+      </div>
+    </header>
+
+    <main class="content">
+      <section class="view" id="view-timer">
+        <div class="panel timer-panel">
+          <div class="panel-head">
+            <h2>专注计时</h2>
+            <div class="counter">今日完成 <strong id="count">0</strong> 个</div>
+          </div>
+
+          <div class="task-bar">
+            <div class="task-field">
+              <span>当前专注事项</span>
+              <select id="taskSelect" aria-label="当前专注事项"></select>
+            </div>
+            <button class="mini-btn" id="newTaskBtn" type="button">＋事项</button>
+            <button class="mini-btn" id="newCollectionBtn" type="button">＋合集</button>
+          </div>
+
+          <div class="phase-badge" id="phaseBadge" data-phase="focus">专注</div>
+
+          <div class="timer-wrap" id="timerWrap" data-phase="focus">
+            <svg class="ring" viewBox="0 0 240 240" aria-hidden="true">
+              <circle class="ring-track" cx="120" cy="120" r="108"></circle>
+              <circle class="ring-progress" id="ringProgress" cx="120" cy="120" r="108"></circle>
+            </svg>
+            <div class="timer-text">
+              <div class="time" id="time">25:00</div>
+              <div class="sub" id="round">第 1 轮 / 4</div>
+            </div>
+          </div>
+
+          <div class="controls">
+            <button class="btn primary" id="startBtn" type="button">开始</button>
+            <button class="btn" id="pauseBtn" type="button" disabled>暂停</button>
+            <button class="btn ghost" id="resetBtn" type="button">重置</button>
+          </div>
+
+          <p class="message" id="message" aria-live="polite">准备开始一轮专注</p>
+
+          <section class="settings">
+            <div class="settings-title">自定义时长 <span>（分钟）</span></div>
+            <div class="fields">
+              <label>专注
+                <input id="focusMin" type="number" min="1" max="180" step="1" inputmode="numeric" value="25" />
+              </label>
+              <label>短休息
+                <input id="shortMin" type="number" min="1" max="180" step="1" inputmode="numeric" value="5" />
+              </label>
+              <label>长休息
+                <input id="longMin" type="number" min="1" max="180" step="1" inputmode="numeric" value="15" />
+              </label>
+            </div>
+            <p class="hint" id="hint">时长、事项、合集和统计都保存在本机。</p>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" id="view-stats" hidden>
+        <div class="panel stats-panel">
+          <div class="panel-head">
+            <h2>专注统计</h2>
+            <div class="head-actions">
+              <button class="mini-btn" id="exportBtn" type="button">导出数据</button>
+              <button class="mini-btn" id="importBtn" type="button">导入数据</button>
+              <button class="mini-btn" id="statsManageBtn" type="button">管理事项</button>
+            </div>
+          </div>
+          <input type="file" id="importFile" accept=".json,application/json" hidden />
+
+          <div class="period-tabs" id="periodTabs">
+            <button type="button" data-period="day" class="active">今日</button>
+            <button type="button" data-period="week">本周</button>
+            <button type="button" data-period="month">本月</button>
+            <button type="button" data-period="all">全部</button>
+          </div>
+
+          <div class="summary-grid">
+            <div class="summary-card">
+              <span>今日</span>
+              <b id="dayCount">0 次</b>
+              <small id="dayTime">0 分钟</small>
+            </div>
+            <div class="summary-card">
+              <span>本周</span>
+              <b id="weekCount">0 次</b>
+              <small id="weekTime">0 分钟</small>
+            </div>
+            <div class="summary-card">
+              <span>本月</span>
+              <b id="monthCount">0 次</b>
+              <small id="monthTime">0 分钟</small>
+            </div>
+          </div>
+
+          <div class="donut-wrap">
+            <svg class="donut" id="donut" viewBox="0 0 220 220" aria-label="专注事项占比环形图"></svg>
+            <div class="donut-center">
+              <b id="donutTotal">0 分钟</b>
+              <span id="donutLabel">暂无记录</span>
+            </div>
+          </div>
+
+          <ul class="breakdown" id="breakdown"></ul>
+        </div>
+      </section>
+
+      <section class="view" id="view-tasks" hidden>
+        <div class="panel tasks-panel">
+          <div class="panel-head">
+            <h2>事项与合集</h2>
+            <div>
+              <button class="mini-btn" id="tasksNewTaskBtn" type="button">＋事项</button>
+              <button class="mini-btn" id="tasksNewCollectionBtn" type="button">＋合集</button>
+            </div>
+          </div>
+          <div class="tasks-list" id="tasksList"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-garden" hidden>
+        <div class="panel garden-panel">
+          <div class="panel-head">
+            <h2>番茄花园</h2>
+            <div class="counter">累计 <strong id="gardenTotal">0 分钟</strong></div>
+          </div>
+
+          <div class="garden-hero">
+            <div class="tomato-big" id="tomatoBig"></div>
+            <div>
+              <b id="tomatoCount">0</b>
+              <span>已收获小番茄</span>
+            </div>
+            <div class="hero-meta">
+              <b id="tomatoNext">再专注 60 分钟</b>
+              <span>获得下一个小番茄</span>
+            </div>
+          </div>
+
+          <div class="progress-card">
+            <div class="progress-head">
+              <span>当前进度</span>
+              <b id="tomatoProgressText">0 / 60 分钟</b>
+            </div>
+            <div class="progress-track"><div class="progress-fill" id="tomatoProgressFill"></div></div>
+          </div>
+
+          <div class="garden-grid" id="gardenGrid"></div>
+          <p class="hint">每累计专注 60 分钟收获 1 个小番茄，不足 1 小时的进度会继续保留。</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h3 id="modalTitle"></h3>
+      <div id="modalBody"></div>
+      <div class="modal-actions">
+        <button class="btn" id="modalCancel" type="button">取消</button>
+        <button class="btn primary" id="modalOk" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'focusClock.v3';
+  var LEGACY_KEYS = ['focusClock.v2', 'focusClock.v1'];
+  var DEFAULTS = { focus: 25, short: 5, long: 15 };
+  var LABELS = { focus: '专注', short: '短休息', long: '长休息' };
+  var PERIOD_LABELS = { day: '今日', week: '本周', month: '本月', all: '全部' };
+  var PALETTE = [
+    '#e8909b', '#f0a9b4', '#edb3c0', '#d8b4ce', '#d69b9b', '#e8a598',
+    '#f3c184', '#f2b67e', '#eed39a', '#f2e2a2', '#d9c287', '#d9bfa0',
+    '#cfde8e', '#dce39b', '#b6d4a0', '#9fc5a6', '#bbd6b4', '#b2cfb8',
+    '#a8d2c6', '#a6cfc0', '#a9cde0', '#cfe3ea', '#a5c6d6', '#b3d9d2',
+    '#a7c2e0', '#b0bee6', '#c0b5de', '#cbbbe0', '#c2c6e8', '#d0c4e2',
+    '#ccd2da', '#c3cbd4', '#d2bfa8', '#e4d3b0', '#ede2ce', '#dcc6c0'
+  ];
+  var COLOR_LABELS = [
+    '胭脂', '海棠红', '妃色', '藕荷', '豆沙', '朱砂',
+    '杏黄', '橘黄', '缃色', '鹅黄', '秋香', '驼色',
+    '松花', '柳黄', '豆绿', '竹青', '艾绿', '青梅',
+    '青瓷', '铜绿', '天青', '月白', '石青', '天水碧',
+    '景泰蓝', '群青', '青莲', '紫藤', '雪青', '芰荷',
+    '银灰', '铅灰', '茶褐', '香色', '米色', '藕丝秋半'
+  ];
+  var GENERAL_COLOR = '#9aa1b1';
+  var HOUR_MS = 60 * 60 * 1000;
+  var RING_C = 2 * Math.PI * 108;
+  var DONUT_C = 2 * Math.PI * 88;
+
+  var el = {
+    nav: document.getElementById('nav'),
+    sideToday: document.getElementById('sideToday'),
+    sideTomato: document.getElementById('sideTomato'),
+    sideNote: document.getElementById('sideNote'),
+    count: document.getElementById('count'),
+    time: document.getElementById('time'),
+    round: document.getElementById('round'),
+    phaseBadge: document.getElementById('phaseBadge'),
+    timerWrap: document.getElementById('timerWrap'),
+    ringProgress: document.getElementById('ringProgress'),
+    startBtn: document.getElementById('startBtn'),
+    pauseBtn: document.getElementById('pauseBtn'),
+    resetBtn: document.getElementById('resetBtn'),
+    message: document.getElementById('message'),
+    hint: document.getElementById('hint'),
+    focusMin: document.getElementById('focusMin'),
+    shortMin: document.getElementById('shortMin'),
+    longMin: document.getElementById('longMin'),
+    taskSelect: document.getElementById('taskSelect'),
+    newTaskBtn: document.getElementById('newTaskBtn'),
+    newCollectionBtn: document.getElementById('newCollectionBtn'),
+    statsManageBtn: document.getElementById('statsManageBtn'),
+    exportBtn: document.getElementById('exportBtn'),
+    importBtn: document.getElementById('importBtn'),
+    importFile: document.getElementById('importFile'),
+    tasksNewTaskBtn: document.getElementById('tasksNewTaskBtn'),
+    tasksNewCollectionBtn: document.getElementById('tasksNewCollectionBtn'),
+    tasksList: document.getElementById('tasksList'),
+    periodTabs: document.getElementById('periodTabs'),
+    dayCount: document.getElementById('dayCount'),
+    dayTime: document.getElementById('dayTime'),
+    weekCount: document.getElementById('weekCount'),
+    weekTime: document.getElementById('weekTime'),
+    monthCount: document.getElementById('monthCount'),
+    monthTime: document.getElementById('monthTime'),
+    donut: document.getElementById('donut'),
+    donutTotal: document.getElementById('donutTotal'),
+    donutLabel: document.getElementById('donutLabel'),
+    breakdown: document.getElementById('breakdown'),
+    tomatoBig: document.getElementById('tomatoBig'),
+    tomatoCount: document.getElementById('tomatoCount'),
+    tomatoNext: document.getElementById('tomatoNext'),
+    tomatoProgressText: document.getElementById('tomatoProgressText'),
+    tomatoProgressFill: document.getElementById('tomatoProgressFill'),
+    gardenGrid: document.getElementById('gardenGrid'),
+    gardenTotal: document.getElementById('gardenTotal'),
+    modalBackdrop: document.getElementById('modalBackdrop'),
+    modalTitle: document.getElementById('modalTitle'),
+    modalBody: document.getElementById('modalBody'),
+    modalCancel: document.getElementById('modalCancel'),
+    modalOk: document.getElementById('modalOk')
+  };
+
+  var storageOK = true;
+  var currentPeriod = 'day';
+  var currentView = 'timer';
+  var modalMode = '';
+  var selectedColor = PALETTE[0];
+  var colorTaskId = '';
+
+  function dateKey(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' +
+      String(d.getMonth() + 1).padStart(2, '0') + '-' +
+      String(d.getDate()).padStart(2, '0');
+  }
+
+  function uid() {
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function validColor(value) {
+    return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
+  }
+
+  function normalizeMinutes(value, fallback) {
+    var n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(180, Math.max(1, Math.round(n)));
+  }
+
+  function cleanName(value, fallback) {
+    var s = String(value == null ? '' : value).trim();
+    return s ? s.slice(0, 40) : fallback;
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+
+  function defaultData() {
+    return {
+      settings: { focus: 25, short: 5, long: 15 },
+      collections: [{ id: 'default', name: '默认合集' }],
+      tasks: [],
+      activeTaskId: '',
+      sessions: []
+    };
+  }
+
+  function normalizeData(raw) {
+    var d = defaultData();
+    if (!raw || typeof raw !== 'object') return d;
+
+    Object.keys(DEFAULTS).forEach(function (key) {
+      d.settings[key] = normalizeMinutes(raw.settings && raw.settings[key], DEFAULTS[key]);
+    });
+
+    if (Array.isArray(raw.collections)) {
+      var cols = raw.collections.filter(function (c) { return c && c.id; }).map(function (c) {
+        return { id: String(c.id), name: cleanName(c.name, '未命名合集') };
+      });
+      if (cols.length) d.collections = cols;
+    }
+    if (!d.collections.some(function (c) { return c.id === 'default'; })) {
+      d.collections.unshift({ id: 'default', name: '默认合集' });
+    }
+
+    if (Array.isArray(raw.tasks)) {
+      var validCollection = {};
+      d.collections.forEach(function (c) { validCollection[c.id] = true; });
+      d.tasks = raw.tasks.filter(function (t) { return t && t.id; }).map(function (t, index) {
+        return {
+          id: String(t.id),
+          name: cleanName(t.name, '未命名事项'),
+          collectionId: validCollection[t.collectionId] ? String(t.collectionId) : 'default',
+          color: validColor(t.color) ? String(t.color) : PALETTE[index % PALETTE.length]
+        };
+      });
+    }
+
+    if (raw.activeTaskId && d.tasks.some(function (t) { return t.id === String(raw.activeTaskId); })) {
+      d.activeTaskId = String(raw.activeTaskId);
+    }
+
+    var colorById = {};
+    d.tasks.forEach(function (t) { colorById[t.id] = t.color; });
+
+    if (Array.isArray(raw.sessions)) {
+      d.sessions = raw.sessions.filter(function (s) {
+        return s && Number(s.endedAt) > 0 && Number(s.durationMs) > 0;
+      }).map(function (s) {
+        var taskId = String(s.taskId || 'general');
+        return {
+          id: String(s.id || uid()),
+          taskId: taskId,
+          taskName: cleanName(s.taskName, '通用专注'),
+          collectionName: cleanName(s.collectionName, '通用'),
+          color: validColor(s.color) ? String(s.color) : (colorById[taskId] || GENERAL_COLOR),
+          endedAt: Number(s.endedAt),
+          durationMs: Number(s.durationMs)
+        };
+      }).slice(-2000);
+    }
+
+    return d;
+  }
+
+  function migrateLegacy(raw) {
+    var d = defaultData();
+    if (!raw || typeof raw !== 'object') return d;
+
+    if (raw.settings) {
+      Object.keys(DEFAULTS).forEach(function (key) {
+        d.settings[key] = normalizeMinutes(raw.settings[key], DEFAULTS[key]);
+      });
+    }
+
+    if (Array.isArray(raw.tasks) && Array.isArray(raw.collections)) {
+      return normalizeData(raw);
+    }
+
+    var count = Math.max(0, Number(raw.count) || 0);
+    if (raw.date === dateKey()) {
+      for (var i = 0; i < count; i++) {
+        d.sessions.push({
+          id: uid(),
+          taskId: 'general',
+          taskName: '通用专注',
+          collectionName: '历史记录',
+          color: GENERAL_COLOR,
+          endedAt: Date.now() - i * 1000,
+          durationMs: d.settings.focus * 60000
+        });
+      }
+    }
+    return d;
+  }
+
+  function loadData() {
+    try {
+      var raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) return normalizeData(JSON.parse(raw));
+
+      for (var i = 0; i < LEGACY_KEYS.length; i++) {
+        var legacy = window.localStorage.getItem(LEGACY_KEYS[i]);
+        if (legacy) {
+          var parsed = JSON.parse(legacy);
+          return LEGACY_KEYS[i] === 'focusClock.v2' ? normalizeData(parsed) : migrateLegacy(parsed);
+        }
+      }
+    } catch (e) {
+      storageOK = false;
+    }
+    return defaultData();
+  }
+
+  var data = loadData();
+  var settings = data.settings;
+  var activeDate = dateKey();
+
+  var phase = 'focus';
+  var cycle = 0;
+  var totalMs = settings.focus * 60000;
+  var remainingMs = totalMs;
+  var endAt = null;
+  var running = false;
+  var timerId = null;
+  var audioCtx = null;
+  var message = '准备开始一轮专注';
+  var lastMenuPayload = '';
+
+  // ===== 本地同步服务（可选）=====
+  // 菜单栏 App 常驻时会监听 127.0.0.1:17823，作为两端的唯一数据源。
+  // 浏览器单独打开、App 未运行时连不上，自动降级为纯 localStorage，功能不受影响。
+  var SYNC_URL = 'http://127.0.0.1:17823/data';
+  var syncRev = -1;          // 本地已知的服务端版本
+  var syncOnline = false;    // 当前是否连上服务
+  var syncPushing = false;   // 是否正在推送，避免与轮询互相打断
+  var syncPending = false;   // 推送期间又有变更，推送完成后补推
+  var syncTimer = null;
+
+  function saveLocal() {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      storageOK = true;
+    } catch (e) {
+      storageOK = false;
+    }
+  }
+
+  // 把服务端数据并入本地（不丢任何一边的记录）；返回是否有实质变化。
+  function mergeFromServer(incoming) {
+    if (!incoming || typeof incoming !== 'object') return false;
+    var before = JSON.stringify(data.sessions) + JSON.stringify(data.tasks) +
+      JSON.stringify(data.collections) + JSON.stringify(data.settings) + data.activeTaskId;
+
+    var sessionMap = {};
+    data.sessions.forEach(function (s) { sessionMap[s.id] = s; });
+    incoming.sessions.forEach(function (s) {
+      var old = sessionMap[s.id];
+      if (!old || Number(s.endedAt) > Number(old.endedAt)) sessionMap[s.id] = s;
+    });
+    data.sessions = Object.keys(sessionMap).map(function (k) { return sessionMap[k]; })
+      .sort(function (a, b) { return a.endedAt - b.endedAt; })
+      .slice(-2000);
+
+    var collectionMap = {};
+    data.collections.forEach(function (c) { collectionMap[c.id] = c; });
+    incoming.collections.forEach(function (c) { collectionMap[c.id] = c; });
+    data.collections = Object.keys(collectionMap).map(function (k) { return collectionMap[k]; });
+    if (!data.collections.some(function (c) { return c.id === 'default'; })) {
+      data.collections.unshift({ id: 'default', name: '默认合集' });
+    }
+
+    var taskMap = {};
+    data.tasks.forEach(function (t) { taskMap[t.id] = t; });
+    incoming.tasks.forEach(function (t) { taskMap[t.id] = t; });
+    data.tasks = Object.keys(taskMap).map(function (k) { return taskMap[k]; });
+
+    if (incoming.activeTaskId && data.tasks.some(function (t) { return t.id === incoming.activeTaskId; })) {
+      data.activeTaskId = incoming.activeTaskId;
+    }
+    Object.keys(DEFAULTS).forEach(function (key) {
+      if (incoming.settings && typeof incoming.settings[key] === 'number') {
+        settings[key] = incoming.settings[key];
+      }
+    });
+
+    var after = JSON.stringify(data.sessions) + JSON.stringify(data.tasks) +
+      JSON.stringify(data.collections) + JSON.stringify(data.settings) + data.activeTaskId;
+    return before !== after;
+  }
+
+  function pushToServer() {
+    if (!syncOnline) return;
+    if (syncPushing) { syncPending = true; return; }
+    syncPushing = true;
+    var snapshot = JSON.stringify({ data: data });
+    try {
+      fetch(SYNC_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: snapshot
+      }).then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (res) {
+          if (res && typeof res.rev === 'number') {
+            syncRev = res.rev;
+            syncOnline = true;
+          } else {
+            syncOnline = false;
+          }
+        })
+        .catch(function () { syncOnline = false; })
+        .then(function () {
+          syncPushing = false;
+          if (syncPending) {
+            syncPending = false;
+            pushToServer();
+          }
+        });
+    } catch (e) {
+      syncPushing = false;
+      syncOnline = false;
+    }
+  }
+
+  function pullFromServer(force) {
+    try {
+      fetch(SYNC_URL + '?rev=' + syncRev, { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (res) {
+          if (!res || typeof res.rev !== 'number') {
+            syncOnline = false;
+            return;
+          }
+          var wasOnline = syncOnline;
+          syncOnline = true;
+          syncRev = res.rev;
+          var changed = res.data ? mergeFromServer(res.data) : false;
+          if (changed) {
+            saveLocal();
+            applySettingsToInputs();
+            renderAll();
+          }
+          // 首次连上（或服务重启后重连）时无条件推送一次：
+          // 把本端已有但服务端还没有的历史数据补上去，避免离线期间的记录丢失。
+          if (force || !wasOnline) pushToServer();
+        })
+        .catch(function () { syncOnline = false; });
+    } catch (e) {
+      syncOnline = false;
+    }
+  }
+
+  function initSync() {
+    pullFromServer(true);
+    if (syncTimer !== null) window.clearInterval(syncTimer);
+    syncTimer = window.setInterval(function () { pullFromServer(false); }, 2500);
+  }
+
+  function applySettingsToInputs() {
+    if (el.focusMin && document.activeElement !== el.focusMin) el.focusMin.value = String(settings.focus);
+    if (el.shortMin && document.activeElement !== el.shortMin) el.shortMin.value = String(settings.short);
+    if (el.longMin && document.activeElement !== el.longMin) el.longMin.value = String(settings.long);
+  }
+
+  function save() {
+    saveLocal();
+    pushToServer();
+  }
+
+  // 一次性清洗：移除早期联调写入的示例记录（写作/阅读），不影响任何真实数据。
+  function cleanupLegacyDemo() {
+    var demoSession = /^sess[AB]\d+$/;
+    var demoTask = /^task[AB]\d+$/;
+    var n1 = data.sessions.length;
+    var n2 = data.tasks.length;
+    data.sessions = data.sessions.filter(function (s) { return !demoSession.test(String(s.id)); });
+    data.tasks = data.tasks.filter(function (t) { return !demoTask.test(String(t.id)); });
+    return data.sessions.length !== n1 || data.tasks.length !== n2;
+  }
+  if (cleanupLegacyDemo()) save();
+
+  save();
+
+  function durationFor(p) { return settings[p] * 60000; }
+
+  function findTask(id) {
+    if (!id) return null;
+    return data.tasks.find(function (t) { return t.id === id; }) || null;
+  }
+
+  function findCollection(id) {
+    return data.collections.find(function (c) { return c.id === id; }) || null;
+  }
+
+  function startOfToday() {
+    var d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }
+
+  function startOfWeek() {
+    var d = new Date();
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }
+
+  function startOfMonth() {
+    var d = new Date();
+    d.setDate(1);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }
+
+  function sessionsInRange(start) {
+    var now = Date.now();
+    return data.sessions.filter(function (s) {
+      return s.endedAt >= start && s.endedAt <= now;
+    });
+  }
+
+  function statsOf(list) {
+    return {
+      count: list.length,
+      ms: list.reduce(function (sum, s) { return sum + s.durationMs; }, 0)
+    };
+  }
+
+  function tomatoInfo() {
+    var total = statsOf(data.sessions).ms;
+    var count = Math.floor(total / HOUR_MS);
+    var progressMs = total % HOUR_MS;
+    var remainingMin = progressMs === 0 ? 60 : Math.ceil((HOUR_MS - progressMs) / 60000);
+    return { total: total, count: count, progressMs: progressMs, remainingMin: remainingMin };
+  }
+
+  function notifyMenuBar() {
+    if (!window.webkit || !window.webkit.messageHandlers || !window.webkit.messageHandlers.focusClock) return;
+
+    var payload = JSON.stringify({
+      time: el.time.textContent,
+      phase: phase,
+      tomatoes: tomatoInfo().count
+    });
+    if (payload === lastMenuPayload) return;
+    lastMenuPayload = payload;
+
+    try {
+      window.webkit.messageHandlers.focusClock.postMessage(JSON.parse(payload));
+    } catch (e) {}
+  }
+
+  function inAppShell() {
+    return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.focusClock);
+  }
+
+  function exportFileName() {
+    return '专注钟数据-' + dateKey() + '.json';
+  }
+
+  function exportData() {
+    var payload = {
+      app: '专注钟',
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      data: data
+    };
+    var text = JSON.stringify(payload, null, 2);
+
+    if (inAppShell()) {
+      try {
+        window.webkit.messageHandlers.focusClock.postMessage({
+          action: 'export',
+          filename: exportFileName(),
+          text: text
+        });
+        message = '已发送导出，请在弹窗中选择保存位置';
+      } catch (e) {
+        message = '导出失败，请重试';
+      }
+      renderTimer();
+      return;
+    }
+
+    try {
+      var blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement('a');
+      link.href = url;
+      link.download = exportFileName();
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      message = '数据已导出为文件';
+    } catch (e) {
+      message = '导出失败：' + (e && e.message ? e.message : '浏览器不支持');
+    }
+    renderTimer();
+  }
+
+  function applyImportedData(incoming) {
+    var sessionMap = {};
+    data.sessions.forEach(function (s) { sessionMap[s.id] = s; });
+    incoming.sessions.forEach(function (s) {
+      if (!sessionMap[s.id]) sessionMap[s.id] = s;
+    });
+    data.sessions = Object.keys(sessionMap).map(function (key) { return sessionMap[key]; })
+      .sort(function (a, b) { return a.endedAt - b.endedAt; })
+      .slice(-2000);
+
+    var collectionMap = {};
+    data.collections.forEach(function (c) { collectionMap[c.id] = c; });
+    incoming.collections.forEach(function (c) {
+      if (!collectionMap[c.id]) collectionMap[c.id] = c;
+    });
+    data.collections = Object.keys(collectionMap).map(function (key) { return collectionMap[key]; });
+    if (!data.collections.some(function (c) { return c.id === 'default'; })) {
+      data.collections.unshift({ id: 'default', name: '默认合集' });
+    }
+
+    var taskMap = {};
+    data.tasks.forEach(function (t) { taskMap[t.id] = t; });
+    incoming.tasks.forEach(function (t) {
+      if (!taskMap[t.id]) taskMap[t.id] = t;
+    });
+    data.tasks = Object.keys(taskMap).map(function (key) { return taskMap[key]; });
+
+    Object.keys(DEFAULTS).forEach(function (key) {
+      settings[key] = incoming.settings[key];
+    });
+
+    if (!data.tasks.some(function (t) { return t.id === data.activeTaskId; })) {
+      data.activeTaskId = '';
+    }
+
+    save();
+    el.focusMin.value = String(settings.focus);
+    el.shortMin.value = String(settings.short);
+    el.longMin.value = String(settings.long);
+    if (!running) {
+      totalMs = durationFor(phase);
+      remainingMs = totalMs;
+    }
+    renderAll();
+    notifyMenuBar();
+  }
+
+  function importFromText(text) {
+    try {
+      var payload = JSON.parse(text);
+      var raw = payload && payload.data ? payload.data : payload;
+      var incoming = normalizeData(raw);
+      var sessionsBefore = data.sessions.length;
+      applyImportedData(incoming);
+      return { ok: true, before: sessionsBefore, now: data.sessions.length };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+  }
+
+  window.__focusClockImport = function (text) {
+    var result = importFromText(text);
+    if (result.ok) {
+      message = '数据已合并：现有 ' + result.now + ' 条专注记录';
+    } else {
+      message = '导入失败：文件格式不正确';
+    }
+    renderTimer();
+    return result;
+  };
+
+  function formatCompact(ms) {
+    var minutes = Math.round(ms / 60000);
+    if (minutes < 60) return minutes + ' 分钟';
+    var h = Math.floor(minutes / 60);
+    var m = minutes % 60;
+    return m ? h + ' 小时 ' + m + ' 分' : h + ' 小时';
+  }
+
+  function formatMinutes(ms) {
+    return Math.round(ms / 60000) + ' 分钟';
+  }
+
+  function tomatoSvg() {
+    return '<svg viewBox="0 0 40 40" aria-hidden="true">' +
+      '<path d="M20 9c-1-5 4-7 8-6-2 3-4 5-8 6zm0 0c1-5-4-7-8-6 2 3 4 5 8 6z" fill="#4f9b6a"/>' +
+      '<path d="M20 10v6" stroke="#4f9b6a" stroke-width="2.5" stroke-linecap="round"/>' +
+      '<path d="M20 12c9 0 17 7 17 16 0 6-6 9-17 9S3 34 3 28c0-9 8-16 17-16z" fill="#ef6a5b"/>' +
+      '<path d="M9 21c3-4 7-6 11-6" stroke="#ffb3a8" stroke-width="2.5" stroke-linecap="round" fill="none" opacity=".85"/>' +
+      '</svg>';
+  }
+
+  function checkNewDay() {
+    var nowKey = dateKey();
+    if (nowKey !== activeDate) {
+      activeDate = nowKey;
+      cycle = 0;
+      save();
+      message = '新的一天，专注轮次已重新开始';
+      renderStats();
+      renderGarden();
+    }
+  }
+
+  // 只在值真正变化时写 DOM，减少布局/重绘抖动
+  function setText(node, value) {
+    if (node && node.textContent !== value) node.textContent = value;
+  }
+
+  function renderHint() {
+    var text = storageOK
+      ? '时长、事项、合集和统计都保存在本机。'
+      : '当前浏览器不允许本地存储，数据刷新后可能丢失。';
+    setText(el.hint, text);
+    setText(el.sideNote, text);
+  }
+
+  function renderTimer() {
+    checkNewDay();
+
+    var seconds = Math.ceil(remainingMs / 1000);
+    var mm = String(Math.floor(seconds / 60)).padStart(2, '0');
+    var ss = String(seconds % 60).padStart(2, '0');
+    var timeText = mm + ':' + ss;
+    var progress = Math.min(1, Math.max(0, remainingMs / totalMs));
+    var today = statsOf(sessionsInRange(startOfToday()));
+
+    setText(el.time, timeText);
+    var wantedTitle = timeText + ' · ' + LABELS[phase];
+    if (document.title !== wantedTitle) document.title = wantedTitle;
+
+    setText(el.phaseBadge, LABELS[phase]);
+    if (el.phaseBadge.dataset.phase !== phase) el.phaseBadge.dataset.phase = phase;
+    if (el.timerWrap.dataset.phase !== phase) el.timerWrap.dataset.phase = phase;
+
+    setText(el.round, phase === 'focus'
+      ? '第 ' + (cycle + 1) + ' 轮 / 4'
+      : (phase === 'long' ? '长休息中' : '已完成 ' + cycle + ' 轮'));
+
+    setText(el.count, String(today.count));
+    setText(el.message, message);
+    if (el.startBtn.disabled !== running) el.startBtn.disabled = running;
+    if (el.pauseBtn.disabled !== !running) el.pauseBtn.disabled = !running;
+
+    el.ringProgress.style.strokeDashoffset = String(RING_C * (1 - progress));
+    renderHint();
+    notifyMenuBar();
+  }
+
+  function renderTaskOptions() {
+    var current = data.activeTaskId || '';
+    var html = '<option value="">通用专注（不归属事项）</option>';
+
+    data.collections.forEach(function (collection) {
+      var tasks = data.tasks.filter(function (t) { return t.collectionId === collection.id; });
+      if (!tasks.length) return;
+
+      html += '<optgroup label="' + escapeHtml(collection.name) + '">';
+      tasks.forEach(function (task) {
+        html += '<option value="' + escapeHtml(task.id) + '">' + escapeHtml(task.name) + '</option>';
+      });
+      html += '</optgroup>';
+    });
+
+    el.taskSelect.innerHTML = html;
+    el.taskSelect.value = current;
+    if (el.taskSelect.value !== current) data.activeTaskId = '';
+  }
+
+  function groupByTask(list) {
+    var map = {};
+    list.forEach(function (s) {
+      var key = s.taskId || 'general';
+      if (!map[key]) {
+        map[key] = {
+          key: key,
+          name: s.taskName || '通用专注',
+          collection: s.collectionName || '',
+          color: validColor(s.color) ? s.color : GENERAL_COLOR,
+          ms: 0,
+          count: 0
+        };
+      }
+      map[key].ms += s.durationMs;
+      map[key].count += 1;
+      map[key].name = s.taskName || map[key].name;
+      if (validColor(s.color)) map[key].color = s.color;
+    });
+    return Object.keys(map).map(function (key) { return map[key]; })
+      .sort(function (a, b) { return b.ms - a.ms; });
+  }
+
+  function renderDonut(groups, total) {
+    var html = '<circle class="donut-track" cx="110" cy="110" r="88"></circle>';
+
+    if (total > 0) {
+      var offset = 0;
+      groups.forEach(function (g) {
+        var length = DONUT_C * (g.ms / total);
+        var visible = Math.max(0, length - 3);
+        html += '<circle class="donut-seg" cx="110" cy="110" r="88" stroke="' + g.color +
+          '" stroke-dasharray="' + visible + ' ' + (DONUT_C - visible) +
+          '" stroke-dashoffset="' + (-offset) + '"></circle>';
+        offset += length;
+      });
+    }
+
+    el.donut.innerHTML = html;
+  }
+
+  function renderBreakdown(groups, total) {
+    if (!groups.length) {
+      el.breakdown.innerHTML = '<li class="empty">还没有专注记录，完成一轮后这里会显示占比。</li>';
+      return;
+    }
+
+    el.breakdown.innerHTML = groups.map(function (g) {
+      var percent = total ? Math.round((g.ms / total) * 100) : 0;
+      var meta = g.count + ' 次';
+      if (g.collection && g.collection !== '通用' && g.collection !== '历史记录') {
+        meta = g.collection + ' · ' + meta;
+      }
+      return '<li>' +
+        '<span class="dot" style="background:' + g.color + '"></span>' +
+        '<div class="info"><b>' + escapeHtml(g.name) + '</b><small>' + escapeHtml(meta) + '</small></div>' +
+        '<div class="amount"><b>' + formatMinutes(g.ms) + '</b><small>' + percent + '%</small></div>' +
+        '</li>';
+    }).join('');
+  }
+
+  function renderStats() {
+    var day = statsOf(sessionsInRange(startOfToday()));
+    var week = statsOf(sessionsInRange(startOfWeek()));
+    var month = statsOf(sessionsInRange(startOfMonth()));
+
+    el.dayCount.textContent = day.count + ' 次';
+    el.dayTime.textContent = formatCompact(day.ms);
+    el.weekCount.textContent = week.count + ' 次';
+    el.weekTime.textContent = formatCompact(week.ms);
+    el.monthCount.textContent = month.count + ' 次';
+    el.monthTime.textContent = formatCompact(month.ms);
+    el.sideToday.textContent = day.count + ' 次';
+
+    var starts = { day: startOfToday(), week: startOfWeek(), month: startOfMonth(), all: 0 };
+    var list = sessionsInRange(starts[currentPeriod]);
+    var stats = statsOf(list);
+    var groups = groupByTask(list);
+
+    el.donutTotal.textContent = stats.ms ? formatCompact(stats.ms) : '0 分钟';
+    el.donutLabel.textContent = stats.count ? PERIOD_LABELS[currentPeriod] + '总专注' : '暂无记录';
+    renderDonut(groups, stats.ms);
+    renderBreakdown(groups, stats.ms);
+  }
+
+  function renderGarden() {
+    var info = tomatoInfo();
+    var shown = Math.min(info.count, 24);
+    var html = '';
+
+    el.tomatoBig.innerHTML = tomatoSvg();
+    el.tomatoCount.textContent = String(info.count);
+    el.sideTomato.textContent = info.count + ' 个';
+    el.gardenTotal.textContent = formatCompact(info.total);
+    el.tomatoNext.textContent = '再专注 ' + info.remainingMin + ' 分钟';
+    el.tomatoProgressText.textContent = Math.round(info.progressMs / 60000) + ' / 60 分钟';
+    el.tomatoProgressFill.style.width = ((info.progressMs / HOUR_MS) * 100) + '%';
+
+    if (info.count === 0) {
+      html = '<div class="empty-garden">还没有小番茄，累计专注 1 小时就会收获第一颗。</div>';
+    } else {
+      for (var i = 0; i < shown; i++) html += '<div>' + tomatoSvg() + '</div>';
+      if (info.count > shown) html += '<div class="garden-more">+' + (info.count - shown) + '</div>';
+    }
+    el.gardenGrid.innerHTML = html;
+  }
+
+  function renderTasksView() {
+    var html = '';
+
+    data.collections.forEach(function (collection) {
+      var tasks = data.tasks.filter(function (t) { return t.collectionId === collection.id; });
+      html += '<div class="task-group"><div class="task-group-head"><b>' + escapeHtml(collection.name) + '</b><div class="row-actions">';
+
+      if (collection.id !== 'default') {
+        html += '<button class="row-btn" type="button" data-act="rename-col" data-id="' + escapeHtml(collection.id) + '">重命名</button>' +
+          '<button class="row-btn" type="button" data-act="delete-col" data-id="' + escapeHtml(collection.id) + '">删除</button>';
+      } else {
+        html += '<span class="row-btn current">默认</span>';
+      }
+      html += '</div></div>';
+
+      tasks.forEach(function (task) {
+        var active = task.id === data.activeTaskId;
+        html += '<div class="task-row' + (active ? ' active' : '') + '">' +
+          '<div class="task-label">' +
+          '<span class="color-dot" style="background:' + escapeHtml(task.color) + '"></span>' +
+          '<span class="task-name">' + escapeHtml(task.name) + '</span>' +
+          '</div>' +
+          '<div class="row-actions">' +
+          '<button class="row-btn' + (active ? ' current' : '') + '" type="button" data-act="select-task" data-id="' + escapeHtml(task.id) + '">' + (active ? '当前' : '选择') + '</button>' +
+          '<button class="row-btn" type="button" data-act="color-task" data-id="' + escapeHtml(task.id) + '">换色</button>' +
+          '<button class="row-btn" type="button" data-act="rename-task" data-id="' + escapeHtml(task.id) + '">重命名</button>' +
+          '<button class="row-btn" type="button" data-act="delete-task" data-id="' + escapeHtml(task.id) + '">删除</button>' +
+          '</div></div>';
+      });
+
+      html += '</div>';
+    });
+
+    if (!data.tasks.length) {
+      html += '<div class="empty-list">还没有专注事项。点右上角“＋事项”新建，事项可以放进不同合集，并拥有自己的颜色。</div>';
+    }
+    el.tasksList.innerHTML = html;
+  }
+
+  function renderAll() {
+    renderTaskOptions();
+    renderStats();
+    renderGarden();
+    renderTasksView();
+    renderTimer();
+  }
+
+  function switchView(view) {
+    currentView = view;
+    Array.prototype.forEach.call(document.querySelectorAll('.view'), function (section) {
+      section.hidden = section.id !== 'view-' + view;
+    });
+    Array.prototype.forEach.call(el.nav.querySelectorAll('button[data-view]'), function (button) {
+      button.classList.toggle('active', button.dataset.view === view);
+    });
+    renderAll();
+  }
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(function () {});
+    }
+  }
+
+  function playChime() {
+    ensureAudio();
+    if (!audioCtx) return;
+
+    var now = audioCtx.currentTime;
+    [0, 0.22, 0.44].forEach(function (offset, index) {
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      var at = now + offset;
+
+      osc.type = 'sine';
+      osc.frequency.value = index === 2 ? 880 : 660;
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.25, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.18);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(at);
+      osc.stop(at + 0.2);
+    });
+  }
+
+  function stopLoop() {
+    if (timerId !== null) {
+      window.clearTimeout(timerId);
+      timerId = null;
+    }
+  }
+
+  // 倒计时只精确到秒：对齐到下一个整秒边界再刷新，避免 200ms 空转重绘。
+  // 用绝对时间戳计算剩余量，即使某次回调被系统延后也不会累积误差。
+  function scheduleTick() {
+    if (!running) return;
+    var delay = 1000 - (Date.now() % 1000) + 8;
+    timerId = window.setTimeout(function () {
+      timerId = null;
+      if (!running) return;
+      tick();
+      if (running) scheduleTick();
+    }, delay);
+  }
+
+  function tick() {
+    if (!running) return;
+    remainingMs = Math.max(0, endAt - Date.now());
+    if (remainingMs <= 0) {
+      finish();
+      return;
+    }
+    renderTimer();
+  }
+
+  function startTimer() {
+    if (running) return;
+    ensureAudio();
+    running = true;
+    endAt = Date.now() + remainingMs;
+    message = phase === 'focus' ? '专注中，保持节奏' : '休息中，放松一下';
+    stopLoop();
+    tick();
+    if (running) scheduleTick();
+  }
+
+  function pauseTimer() {
+    if (!running) return;
+    remainingMs = Math.max(0, endAt - Date.now());
+    running = false;
+    endAt = null;
+    stopLoop();
+    message = '已暂停，点“开始”继续';
+    renderTimer();
+  }
+
+  function resetTimer() {
+    stopLoop();
+    running = false;
+    endAt = null;
+    totalMs = durationFor(phase);
+    remainingMs = totalMs;
+    message = '已重置当前计时';
+    renderTimer();
+  }
+
+  function finish() {
+    stopLoop();
+    running = false;
+    endAt = null;
+    playChime();
+
+    if (phase === 'focus') {
+      var task = findTask(data.activeTaskId);
+      var collection = task ? findCollection(task.collectionId) : null;
+      var before = tomatoInfo().count;
+
+      data.sessions.push({
+        id: uid(),
+        taskId: task ? task.id : 'general',
+        taskName: task ? task.name : '通用专注',
+        collectionName: collection ? collection.name : '通用',
+        color: task && validColor(task.color) ? task.color : GENERAL_COLOR,
+        endedAt: Date.now(),
+        durationMs: totalMs
+      });
+      if (data.sessions.length > 2000) data.sessions = data.sessions.slice(-2000);
+
+      var reward = tomatoInfo().count - before;
+      cycle += 1;
+      save();
+      renderStats();
+      renderGarden();
+
+      var rewardText = reward > 0 ? ' 收获 ' + reward + ' 个小番茄！' : '';
+      if (cycle >= 4) {
+        cycle = 0;
+        phase = 'long';
+        message = '第 4 轮完成。' + rewardText + ' 点“开始”进入 ' + settings.long + ' 分钟长休息';
+      } else {
+        phase = 'short';
+        message = '专注完成。' + rewardText + ' 点“开始”进入 ' + settings.short + ' 分钟短休息';
+      }
+    } else {
+      if (phase === 'long') cycle = 0;
+      phase = 'focus';
+      message = '休息结束，点“开始”继续下一轮专注';
+    }
+
+    totalMs = durationFor(phase);
+    remainingMs = totalMs;
+    renderTimer();
+  }
+
+  function onSettingChange(event) {
+    var input = event.target;
+    var key = input.id.replace('Min', '');
+    if (!Object.prototype.hasOwnProperty.call(settings, key)) return;
+
+    var value = normalizeMinutes(input.value, settings[key]);
+    settings[key] = value;
+    input.value = String(value);
+    save();
+
+    if (!running && key === phase) {
+      totalMs = durationFor(phase);
+      remainingMs = totalMs;
+      message = '时长已更新，当前计时已重置';
+    } else if (!running) {
+      message = '时长已保存';
+    } else {
+      message = '时长已保存，下一轮生效';
+    }
+
+    renderTimer();
+  }
+
+  function setModal(title, bodyHtml, okText) {
+    el.modalTitle.textContent = title;
+    el.modalBody.innerHTML = bodyHtml;
+    el.modalOk.textContent = okText || '保存';
+    el.modalBackdrop.hidden = false;
+  }
+
+  function closeModal() {
+    el.modalBackdrop.hidden = true;
+    modalMode = '';
+  }
+
+  function showModalError(text) {
+    var box = document.getElementById('modalError');
+    if (box) box.textContent = text;
+  }
+
+  function renderSwatches(selected) {
+    return PALETTE.map(function (color, index) {
+      var label = COLOR_LABELS[index] || color;
+      return '<button type="button" class="swatch' + (color === selected ? ' active' : '') +
+        '" data-swatch="' + color + '" style="background:' + color +
+        '" title="' + label + '" aria-label="选择颜色 ' + label + '"></button>';
+    }).join('');
+  }
+
+  function colorNameFor(color) {
+    var index = PALETTE.indexOf(color);
+    if (index >= 0) return COLOR_LABELS[index];
+    if (color === GENERAL_COLOR) return '通用灰';
+    return color;
+  }
+
+  function bindSwatches(containerId, nameId) {
+    var box = document.getElementById(containerId);
+    if (!box) return;
+    function updateName() {
+      if (!nameId) return;
+      var label = document.getElementById(nameId);
+      if (label) label.textContent = colorNameFor(selectedColor);
+    }
+    updateName();
+    box.addEventListener('click', function (event) {
+      var button = event.target.closest('button[data-swatch]');
+      if (!button) return;
+      selectedColor = button.dataset.swatch;
+      Array.prototype.forEach.call(box.children, function (child) {
+        child.classList.toggle('active', child === button);
+      });
+      updateName();
+      showModalError('');
+    });
+  }
+
+  function collectionOptions(selectedId) {
+    var html = data.collections.map(function (c) {
+      return '<option value="' + escapeHtml(c.id) + '"' + (c.id === selectedId ? ' selected' : '') + '>' +
+        escapeHtml(c.name) + '</option>';
+    }).join('');
+    return html + '<option value="__new__">＋ 新建合集</option>';
+  }
+
+  function openTaskModal() {
+    modalMode = 'task';
+    var activeTask = findTask(data.activeTaskId);
+    var defaultCollection = activeTask ? activeTask.collectionId : (data.collections[0] ? data.collections[0].id : 'default');
+    selectedColor = PALETTE[data.tasks.length % PALETTE.length];
+
+    setModal(
+      '新建专注事项',
+      '<label class="modal-field">事项名称' +
+        '<input id="newTaskName" type="text" maxlength="40" placeholder="例如：写方案" /></label>' +
+      '<label class="modal-field">所属合集' +
+        '<select id="newTaskCollection">' + collectionOptions(defaultCollection) + '</select></label>' +
+      '<label class="modal-field" id="newCollectionWrap" hidden>新合集名称' +
+        '<input id="newCollectionName" type="text" maxlength="40" placeholder="例如：工作" /></label>' +
+      '<div class="modal-field"><span>事项颜色：<b class="swatch-name" id="taskSwatchName"></b></span><div class="color-swatches" id="taskColorSwatches">' +
+        renderSwatches(selectedColor) + '</div></div>' +
+      '<p class="modal-error" id="modalError"></p>',
+      '保存'
+    );
+
+    document.getElementById('newTaskCollection').addEventListener('change', function () {
+      document.getElementById('newCollectionWrap').hidden = this.value !== '__new__';
+      showModalError('');
+    });
+    bindSwatches('taskColorSwatches', 'taskSwatchName');
+    document.getElementById('newTaskName').focus();
+  }
+
+  function openCollectionModal() {
+    modalMode = 'collection';
+    setModal(
+      '新建合集',
+      '<label class="modal-field">合集名称' +
+        '<input id="newCollectionNameOnly" type="text" maxlength="40" placeholder="例如：学习" /></label>' +
+      '<p class="modal-error" id="modalError"></p>',
+      '保存'
+    );
+    document.getElementById('newCollectionNameOnly').focus();
+  }
+
+  function openColorModal(id) {
+    var task = findTask(id);
+    if (!task) return;
+    modalMode = 'color';
+    colorTaskId = id;
+    selectedColor = validColor(task.color) ? task.color : PALETTE[0];
+
+    setModal(
+      '选择事项颜色',
+      '<p class="modal-note">修改后会同步更新该事项在统计里的颜色。</p>' +
+      '<div class="modal-field"><span>事项颜色：<b class="swatch-name" id="editSwatchName"></b></span><div class="color-swatches" id="colorSwatches">' +
+        renderSwatches(selectedColor) + '</div></div>' +
+      '<p class="modal-error" id="modalError"></p>',
+      '保存'
+    );
+    bindSwatches('colorSwatches', 'editSwatchName');
+  }
+
+  function saveTaskModal() {
+    var name = document.getElementById('newTaskName').value.trim();
+    if (!name) return showModalError('请输入事项名称');
+
+    var collectionValue = document.getElementById('newTaskCollection').value;
+    var collectionId = collectionValue;
+
+    if (collectionValue === '__new__') {
+      var newCollectionName = document.getElementById('newCollectionName').value.trim();
+      if (!newCollectionName) return showModalError('请输入新合集名称');
+      if (data.collections.some(function (c) { return c.name === newCollectionName; })) {
+        return showModalError('同名合集已存在');
+      }
+      collectionId = uid();
+      data.collections.push({ id: collectionId, name: newCollectionName });
+    }
+
+    if (data.tasks.some(function (t) {
+      return t.collectionId === collectionId && t.name === name;
+    })) {
+      return showModalError('该合集下已有同名事项');
+    }
+
+    var task = { id: uid(), name: name, collectionId: collectionId, color: selectedColor };
+    data.tasks.push(task);
+    data.activeTaskId = task.id;
+    save();
+    renderAll();
+    closeModal();
+    message = '当前事项：' + name;
+    renderTimer();
+  }
+
+  function saveCollectionModal() {
+    var name = document.getElementById('newCollectionNameOnly').value.trim();
+    if (!name) return showModalError('请输入合集名称');
+    if (data.collections.some(function (c) { return c.name === name; })) {
+      return showModalError('同名合集已存在');
+    }
+
+    data.collections.push({ id: uid(), name: name });
+    save();
+    renderAll();
+    closeModal();
+    message = '已创建合集：' + name;
+    renderTimer();
+  }
+
+  function saveColorModal() {
+    var task = findTask(colorTaskId);
+    if (!task) return closeModal();
+
+    task.color = selectedColor;
+    data.sessions.forEach(function (s) {
+      if (s.taskId === task.id) s.color = selectedColor;
+    });
+    save();
+    renderAll();
+    closeModal();
+  }
+
+  function confirmModal() {
+    if (modalMode === 'task') return saveTaskModal();
+    if (modalMode === 'collection') return saveCollectionModal();
+    if (modalMode === 'color') return saveColorModal();
+    closeModal();
+  }
+
+  function onTasksAction(event) {
+    var button = event.target.closest('button[data-act]');
+    if (!button) return;
+
+    var act = button.dataset.act;
+    var id = button.dataset.id;
+
+    if (act === 'select-task') {
+      var task = findTask(id);
+      if (!task) return;
+      data.activeTaskId = task.id;
+      save();
+      renderAll();
+      message = '当前事项：' + task.name;
+      renderTimer();
+      return;
+    }
+
+    if (act === 'color-task') return openColorModal(id);
+
+    if (act === 'rename-col') {
+      var collection = findCollection(id);
+      if (!collection || collection.id === 'default') return;
+      var newCollectionName = window.prompt('重命名合集', collection.name);
+      if (newCollectionName === null) return;
+      newCollectionName = newCollectionName.trim();
+      if (!newCollectionName) return;
+      if (data.collections.some(function (c) { return c.id !== id && c.name === newCollectionName; })) return;
+
+      collection.name = newCollectionName;
+      var taskIds = data.tasks.filter(function (t) { return t.collectionId === id; })
+        .map(function (t) { return t.id; });
+      data.sessions.forEach(function (s) {
+        if (taskIds.indexOf(s.taskId) !== -1) s.collectionName = newCollectionName;
+      });
+      save();
+      renderAll();
+      return;
+    }
+
+    if (act === 'delete-col') {
+      var collectionToDelete = findCollection(id);
+      if (!collectionToDelete || id === 'default') return;
+      if (!window.confirm('删除合集「' + collectionToDelete.name + '」？其中的事项会移动到默认合集，历史统计不会丢失。')) return;
+
+      var movedIds = data.tasks.filter(function (t) { return t.collectionId === id; })
+        .map(function (t) { return t.id; });
+      data.tasks.forEach(function (t) {
+        if (t.collectionId === id) t.collectionId = 'default';
+      });
+      data.sessions.forEach(function (s) {
+        if (movedIds.indexOf(s.taskId) !== -1) s.collectionName = '默认合集';
+      });
+      data.collections = data.collections.filter(function (c) { return c.id !== id; });
+      save();
+      renderAll();
+      return;
+    }
+
+    if (act === 'rename-task') {
+      var taskToRename = findTask(id);
+      if (!taskToRename) return;
+      var newTaskName = window.prompt('重命名事项', taskToRename.name);
+      if (newTaskName === null) return;
+      newTaskName = newTaskName.trim();
+      if (!newTaskName) return;
+      if (data.tasks.some(function (t) {
+        return t.id !== id && t.collectionId === taskToRename.collectionId && t.name === newTaskName;
+      })) return;
+
+      taskToRename.name = newTaskName;
+      data.sessions.forEach(function (s) {
+        if (s.taskId === id) s.taskName = newTaskName;
+      });
+      save();
+      renderAll();
+      return;
+    }
+
+    if (act === 'delete-task') {
+      var taskToDelete = findTask(id);
+      if (!taskToDelete) return;
+      if (!window.confirm('删除事项「' + taskToDelete.name + '」？历史统计会保留原名称和颜色。')) return;
+      data.tasks = data.tasks.filter(function (t) { return t.id !== id; });
+      if (data.activeTaskId === id) data.activeTaskId = '';
+      save();
+      renderAll();
+    }
+  }
+
+  el.nav.addEventListener('click', function (event) {
+    var button = event.target.closest('button[data-view]');
+    if (button) switchView(button.dataset.view);
+  });
+
+  el.startBtn.addEventListener('click', startTimer);
+  el.pauseBtn.addEventListener('click', pauseTimer);
+  el.resetBtn.addEventListener('click', resetTimer);
+
+  [el.focusMin, el.shortMin, el.longMin].forEach(function (input) {
+    input.addEventListener('change', onSettingChange);
+  });
+
+  el.taskSelect.addEventListener('change', function () {
+    data.activeTaskId = this.value || '';
+    save();
+    var task = findTask(data.activeTaskId);
+    message = task ? '当前事项：' + task.name : '当前为通用专注';
+    renderTimer();
+  });
+
+  el.newTaskBtn.addEventListener('click', openTaskModal);
+  el.newCollectionBtn.addEventListener('click', openCollectionModal);
+  el.tasksNewTaskBtn.addEventListener('click', openTaskModal);
+  el.tasksNewCollectionBtn.addEventListener('click', openCollectionModal);
+  el.statsManageBtn.addEventListener('click', function () { switchView('tasks'); });
+  el.tasksList.addEventListener('click', onTasksAction);
+
+  el.exportBtn.addEventListener('click', exportData);
+
+  el.importBtn.addEventListener('click', function () {
+    if (inAppShell()) {
+      try {
+        window.webkit.messageHandlers.focusClock.postMessage({ action: 'import' });
+        message = '请在弹窗中选择要导入的数据文件';
+        renderTimer();
+      } catch (e) {
+        message = '导入失败，请重试';
+        renderTimer();
+      }
+      return;
+    }
+    el.importFile.value = '';
+    el.importFile.click();
+  });
+
+  el.importFile.addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var result = importFromText(String(reader.result));
+      if (result.ok) {
+        message = '数据已合并：现有 ' + result.now + ' 条专注记录';
+      } else {
+        window.alert('导入失败：请选择由专注钟导出的 JSON 数据文件。');
+        message = '导入失败：文件格式不正确';
+      }
+      renderTimer();
+    };
+    reader.readAsText(file, 'utf-8');
+  });
+
+  el.periodTabs.addEventListener('click', function (event) {
+    var button = event.target.closest('button[data-period]');
+    if (!button) return;
+    currentPeriod = button.dataset.period;
+    Array.prototype.forEach.call(el.periodTabs.children, function (child) {
+      child.classList.toggle('active', child === button);
+    });
+    renderStats();
+  });
+
+  el.modalOk.addEventListener('click', confirmModal);
+  el.modalCancel.addEventListener('click', closeModal);
+  el.modalBackdrop.addEventListener('click', function (event) {
+    if (event.target === el.modalBackdrop) closeModal();
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && !el.modalBackdrop.hidden) closeModal();
+  });
+
+  var inputActive = false;
+  var inputEndTimer = null;
+  function notifyInputFocus(active) {
+    if (!inAppShell()) return;
+    if (active === inputActive) return;
+    inputActive = active;
+    if (inputEndTimer !== null) {
+      window.clearTimeout(inputEndTimer);
+      inputEndTimer = null;
+    }
+    function send() {
+      try {
+        window.webkit.messageHandlers.focusClock.postMessage({ action: active ? 'inputStart' : 'inputEnd' });
+      } catch (e) {}
+    }
+    if (active) {
+      // 聚焦立即降低层级，保证候选词框马上可见
+      send();
+    } else {
+      // 失焦延迟恢复：输入框之间直接切换时先 focusout 再 focusin，
+      // 防抖可避免层级来回跳动造成闪烁和卡顿
+      inputEndTimer = window.setTimeout(function () {
+        inputEndTimer = null;
+        if (!inputActive) send();
+      }, 140);
+    }
+  }
+
+  document.addEventListener('focusin', function (event) {
+    var target = event.target;
+    if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) notifyInputFocus(true);
+  });
+  document.addEventListener('focusout', function () {
+    notifyInputFocus(false);
+  });
+
+  el.focusMin.value = String(settings.focus);
+  el.shortMin.value = String(settings.short);
+  el.longMin.value = String(settings.long);
+
+  renderAll();
+
+  // 启动实时同步：连得上本地服务就自动互通，连不上则继续纯本地运行
+  initSync();
+  window.addEventListener('online', function () { initSync(); });
+})();
+</script>
+</body>
+</html>
