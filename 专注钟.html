@@ -777,6 +777,7 @@
   ];
   var GENERAL_COLOR = '#9aa1b1';
   var HOUR_MS = 60 * 60 * 1000;
+  var MIN_UP_MS = 10 * 60 * 1000; // 正计时终止时，至少满 10 分钟才记为一次专注
   var RING_C = 2 * Math.PI * 108;
   var DONUT_C = 2 * Math.PI * 88;
 
@@ -1802,7 +1803,7 @@
     stopLoop();
 
     var focusMs = Math.round(elapsedMs);
-    if (focusMs >= 1000) {
+    if (focusMs >= MIN_UP_MS) {
       var task = findTask(data.activeTaskId);
       var collection = task ? findCollection(task.collectionId) : null;
       var before = tomatoInfo().count;
@@ -1827,7 +1828,7 @@
       var rewardText = reward > 0 ? ' 收获 ' + reward + ' 个小番茄！' : '';
       message = '已记录本次专注 ' + formatClock(focusMs) + rewardText;
     } else {
-      message = '时长不足 1 秒，未记录';
+      message = '不足 10 分钟，本次未记录';
     }
 
     elapsedMs = 0;
