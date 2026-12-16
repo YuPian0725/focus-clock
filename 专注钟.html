@@ -208,9 +208,15 @@
   .head-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
   .swatch-name { color: inherit; font-weight: inherit; }
 
+  .phase-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
   .phase-badge {
-    display: table;
-    margin: 0 auto 8px;
+    display: inline-block;
     padding: 6px 14px;
     border-radius: 999px;
     font-size: 13px;
@@ -221,6 +227,34 @@
   .phase-badge[data-phase="focus"] { background: var(--focus-soft); color: var(--focus); }
   .phase-badge[data-phase="short"] { background: var(--short-soft); color: var(--short); }
   .phase-badge[data-phase="long"]  { background: var(--long-soft);  color: var(--long); }
+
+  .mode-switch {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: #f0f2f7;
+  }
+
+  .mode-switch button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 5px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .mode-switch button:hover { color: var(--text); }
+
+  .mode-switch button.active {
+    background: #fff;
+    color: var(--focus);
+    box-shadow: 0 2px 6px rgba(35, 42, 68, 0.1);
+  }
 
   .timer-wrap {
     position: relative;
@@ -554,7 +588,13 @@
             <button class="mini-btn" id="newCollectionBtn" type="button">＋合集</button>
           </div>
 
-          <div class="phase-badge" id="phaseBadge" data-phase="focus">专注</div>
+          <div class="phase-row">
+            <div class="phase-badge" id="phaseBadge" data-phase="focus">专注</div>
+            <div class="mode-switch" id="modeSwitch" role="group" aria-label="计时方式">
+              <button type="button" data-mode="down">倒计时</button>
+              <button type="button" data-mode="up">正计时</button>
+            </div>
+          </div>
 
           <div class="timer-wrap" id="timerWrap" data-phase="focus">
             <svg class="ring" viewBox="0 0 240 240" aria-hidden="true">
@@ -739,6 +779,7 @@
     time: document.getElementById('time'),
     round: document.getElementById('round'),
     phaseBadge: document.getElementById('phaseBadge'),
+    modeSwitch: document.getElementById('modeSwitch'),
     timerWrap: document.getElementById('timerWrap'),
     ringProgress: document.getElementById('ringProgress'),
     startBtn: document.getElementById('startBtn'),
@@ -829,8 +870,13 @@
       collections: [{ id: 'default', name: '默认合集' }],
       tasks: [],
       activeTaskId: '',
+      countMode: 'down',
       sessions: []
     };
+  }
+
+  function normalizeCountMode(value) {
+    return value === 'up' ? 'up' : 'down';
   }
 
   function normalizeData(raw) {
@@ -867,6 +913,7 @@
     if (raw.activeTaskId && d.tasks.some(function (t) { return t.id === String(raw.activeTaskId); })) {
       d.activeTaskId = String(raw.activeTaskId);
     }
+    d.countMode = normalizeCountMode(raw.countMode);
 
     var colorById = {};
     d.tasks.forEach(function (t) { colorById[t.id] = t.color; });
@@ -978,7 +1025,8 @@
   function mergeFromServer(incoming) {
     if (!incoming || typeof incoming !== 'object') return false;
     var before = JSON.stringify(data.sessions) + JSON.stringify(data.tasks) +
-      JSON.stringify(data.collections) + JSON.stringify(data.settings) + data.activeTaskId;
+      JSON.stringify(data.collections) + JSON.stringify(data.settings) +
+      data.activeTaskId + data.countMode;
 
     var sessionMap = {};
     data.sessions.forEach(function (s) { sessionMap[s.id] = s; });
@@ -1006,6 +1054,7 @@
     if (incoming.activeTaskId && data.tasks.some(function (t) { return t.id === incoming.activeTaskId; })) {
       data.activeTaskId = incoming.activeTaskId;
     }
+    if (incoming.countMode) data.countMode = normalizeCountMode(incoming.countMode);
     Object.keys(DEFAULTS).forEach(function (key) {
       if (incoming.settings && typeof incoming.settings[key] === 'number') {
         settings[key] = incoming.settings[key];
@@ -1013,7 +1062,8 @@
     });
 
     var after = JSON.stringify(data.sessions) + JSON.stringify(data.tasks) +
-      JSON.stringify(data.collections) + JSON.stringify(data.settings) + data.activeTaskId;
+      JSON.stringify(data.collections) + JSON.stringify(data.settings) +
+      data.activeTaskId + data.countMode;
     return before !== after;
   }
 
@@ -1261,6 +1311,7 @@
     if (!data.tasks.some(function (t) { return t.id === data.activeTaskId; })) {
       data.activeTaskId = '';
     }
+    data.countMode = normalizeCountMode(incoming.countMode);
 
     save();
     el.focusMin.value = String(settings.focus);
@@ -1347,15 +1398,26 @@
   function renderTimer() {
     checkNewDay();
 
-    var seconds = Math.ceil(remainingMs / 1000);
+    // 倒计时显示“还剩多少”，正计时显示“已经过了多少”。
+    // 底层仍以 remainingMs 倒计时驱动，正计时只是显示层换算，统计/奖励逻辑不动。
+    var isUp = data.countMode === 'up';
+    var shownMs = isUp ? Math.max(0, totalMs - remainingMs) : remainingMs;
+    var seconds = Math.ceil(shownMs / 1000);
     var mm = String(Math.floor(seconds / 60)).padStart(2, '0');
     var ss = String(seconds % 60).padStart(2, '0');
     var timeText = mm + ':' + ss;
-    var progress = Math.min(1, Math.max(0, remainingMs / totalMs));
+    var progress = Math.min(1, Math.max(0, (isUp ? shownMs : remainingMs) / totalMs));
     var today = statsOf(sessionsInRange(startOfToday()));
 
     setText(el.time, timeText);
-    var wantedTitle = timeText + ' · ' + LABELS[phase];
+    if (el.modeSwitch) {
+      Array.prototype.forEach.call(el.modeSwitch.querySelectorAll('button'), function (b) {
+        var active = b.dataset.mode === data.countMode;
+        if (b.classList.contains('active') !== active) b.classList.toggle('active', active);
+      });
+    }
+    var modeLabel = isUp ? '正计时' : '倒计时';
+    var wantedTitle = timeText + ' · ' + modeLabel + ' · ' + LABELS[phase];
     if (document.title !== wantedTitle) document.title = wantedTitle;
 
     setText(el.phaseBadge, LABELS[phase]);
@@ -2012,6 +2074,19 @@
   el.startBtn.addEventListener('click', startTimer);
   el.pauseBtn.addEventListener('click', pauseTimer);
   el.resetBtn.addEventListener('click', resetTimer);
+
+  el.modeSwitch.addEventListener('click', function (event) {
+    var button = event.target.closest('button[data-mode]');
+    if (!button) return;
+    var mode = normalizeCountMode(button.dataset.mode);
+    if (mode === data.countMode) return;
+    data.countMode = mode;
+    save();
+    message = mode === 'up'
+      ? '已切换为正计时，显示已专注时长'
+      : '已切换为倒计时，显示剩余时长';
+    renderTimer();
+  });
 
   [el.focusMin, el.shortMin, el.longMin].forEach(function (input) {
     input.addEventListener('change', onSettingChange);
