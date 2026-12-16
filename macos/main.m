@@ -5,8 +5,19 @@
 #import <arpa/inet.h>
 #import <unistd.h>
 #import <signal.h>
+#import <stdio.h>
 
 static const int FCSyncPort = 17823;
+
+// 诊断日志：写到固定文件，定位打开延迟卡在哪一步
+static void FCDiagLog(NSString *msg) {
+    NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
+    fmt.dateFormat = @"HH:mm:ss.SSS";
+    NSString *line = [NSString stringWithFormat:@"[%@] %@\n", [fmt stringFromDate:[NSDate date]], msg];
+    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs/focusclock-diag.log"];
+    FILE *f = fopen([path fileSystemRepresentation], "a");
+    if (f) { const char *utf8 = [line UTF8String]; fwrite(utf8, 1, strlen(utf8), f); fclose(f); }
+}
 
 // 本地同步服务：作为浏览器版与菜单栏版的唯一数据源。
 // 只监听 127.0.0.1，数据落在 Application Support，不写工作区，保持文件夹干净。
@@ -273,6 +284,42 @@ static NSImage *FocusTomatoImage(void) {
     return image;
 }
 
+// 自定义容器视图：追踪鼠标进入/离开弹窗内容区，用于实现"鼠标移开后收起"
+@interface FocusContainerView : NSView
+@end
+
+@implementation FocusContainerView
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    for (NSTrackingArea *area in [self.trackingAreas copy]) {
+        [self removeTrackingArea:area];
+    }
+    NSTrackingArea *area = [[NSTrackingArea alloc] initWithRect:self.bounds
+                                                        options:(NSTrackingMouseEnteredAndExited |
+                                                                 NSTrackingActiveAlways |
+                                                                 NSTrackingInVisibleRect)
+                                                          owner:self
+                                                       userInfo:nil];
+    [self addTrackingArea:area];
+}
+
+- (void)mouseEntered:(NSEvent *)event {
+    id appDelegate = [NSApp delegate];
+    if ([appDelegate respondsToSelector:@selector(popoverMouseEntered)]) {
+        [appDelegate performSelector:@selector(popoverMouseEntered)];
+    }
+}
+
+- (void)mouseExited:(NSEvent *)event {
+    id appDelegate = [NSApp delegate];
+    if ([appDelegate respondsToSelector:@selector(popoverMouseExited)]) {
+        [appDelegate performSelector:@selector(popoverMouseExited)];
+    }
+}
+
+@end
+
 @interface FocusPopoverViewController : NSViewController
 @property (nonatomic, strong) WKWebView *webView;
 - (instancetype)initWithWebView:(WKWebView *)webView;
@@ -289,7 +336,7 @@ static NSImage *FocusTomatoImage(void) {
 }
 
 - (void)loadView {
-    NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 430, 640)];
+    NSView *view = [[FocusContainerView alloc] initWithFrame:NSMakeRect(0, 0, 430, 640)];
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
 
     self.webView.frame = view.bounds;
@@ -301,7 +348,7 @@ static NSImage *FocusTomatoImage(void) {
 
 @end
 
-@interface FocusMenuAppDelegate : NSObject <NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate>
+@interface FocusMenuAppDelegate : NSObject <NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, NSPopoverDelegate>
 @property (nonatomic, strong) NSStatusItem *statusItem;
 @property (nonatomic, strong) NSPopover *popover;
 @property (nonatomic, strong) WKWebView *webView;
@@ -310,20 +357,31 @@ static NSImage *FocusTomatoImage(void) {
 @property (nonatomic, assign) BOOL popoverLevelLowered;
 @property (nonatomic, copy) NSString *lastMenuTitle;
 @property (nonatomic, copy) NSString *lastMenuPhase;
-@property (nonatomic, strong) NSWindow *preheatWindow;
 @property (nonatomic, strong) FCSyncServer *syncServer;
+// 弹窗关闭完全由代码控制：点击外部 / 鼠标移开才收起
+@property (nonatomic, strong) id globalClickMonitor;
+@property (nonatomic, strong) id localClickMonitor;
+@property (nonatomic, strong) NSTimer *leaveCloseTimer;
+@property (nonatomic, assign) BOOL mouseInsidePopover;
+// 右键菜单：不挂在 statusItem.menu 上（那会吞掉左键点击），改由本地监听弹出
+@property (nonatomic, strong) NSMenu *statusMenu;
+@property (nonatomic, strong) id statusRightClickMonitor;
 @end
 
 @implementation FocusMenuAppDelegate
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    FCDiagLog(@"APP 启动");
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     // 启动本地同步服务：浏览器版与菜单栏版通过它共享同一份数据
     self.syncServer = [[FCSyncServer alloc] init];
     [self.syncServer start];
+    FCDiagLog(@"服务已启动");
     [self setupWebView];
+    FCDiagLog(@"WebView 已配置，开始 loadFileURL");
     [self setupStatusItem];
     [self setupPopover];
+    FCDiagLog(@"setup 全部完成");
 }
 
 - (void)setupStatusItem {
@@ -353,7 +411,35 @@ static NSImage *FocusTomatoImage(void) {
     quitItem.target = self;
     [menu addItem:quitItem];
 
-    self.statusItem.menu = menu;
+    // 关键修复：不要把 menu 赋给 statusItem.menu。
+    // macOS 上状态栏项一旦挂了 menu，左键点击会优先弹出菜单而吞掉 button.action，
+    // 于是 togglePopover 根本不会被调用——表现为"点好几次才弹 / 延迟很久"。
+    // 改为：menu 单独保存，左键走 button.action 弹窗，右键由本地监听器弹出菜单。
+    self.statusMenu = menu;
+    [self installRightClickMenuMonitor];
+}
+
+// 只在右键点击状态栏图标区域时弹出菜单；左键完全交给 button.action
+- (void)installRightClickMenuMonitor {
+    __weak typeof(self) weakSelf = self;
+    self.statusRightClickMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskRightMouseDown
+                                                                        handler:^NSEvent *(NSEvent *event) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf.statusMenu) return event;
+        NSStatusBarButton *button = strongSelf.statusItem.button;
+        if (button && button.window) {
+            NSRect buttonFrame = [button.window convertRectToScreen:button.bounds];
+            buttonFrame = NSInsetRect(buttonFrame, -6, -6);
+            if (NSPointInRect([NSEvent mouseLocation], buttonFrame)) {
+                FCDiagLog(@"右键点击状态栏，弹出菜单");
+                [strongSelf.statusMenu popUpMenuPositioningItem:nil
+                                                     atLocation:[NSEvent mouseLocation]
+                                                         inView:nil];
+                return nil; // 吞掉这次右键，避免其它监听器重复处理
+            }
+        }
+        return event;
+    }];
 }
 
 - (void)setupWebView {
@@ -390,7 +476,10 @@ static NSImage *FocusTomatoImage(void) {
 
 - (void)setupPopover {
     self.popover = [[NSPopover alloc] init];
-    self.popover.behavior = NSPopoverBehaviorTransient;
+    // 改为代码控制关闭：Transient 会在输入框聚焦/窗口层级变化时误判为失焦而自动收起，
+    // 导致点"新建事项/合集"弹窗就没了。关闭时机完全由下面的鼠标监听决定。
+    self.popover.behavior = NSPopoverBehaviorApplicationDefined;
+    self.popover.delegate = self;
     self.popover.appearance = [NSAppearance appearanceNamed:NSAppearanceNameVibrantLight];
     self.popover.animates = YES;
     self.popover.contentViewController = [[FocusPopoverViewController alloc] initWithWebView:self.webView];
@@ -431,33 +520,38 @@ static NSImage *FocusTomatoImage(void) {
 }
 
 - (void)togglePopover:(id)sender {
+    FCDiagLog([NSString stringWithFormat:@"togglePopover 点击，当前 isShown=%d", self.popover.isShown]);
     if (self.popover.isShown) {
-        [self.popover performClose:sender];
+        [self closePopoverByCode];
     } else {
         [self showPopover:sender];
     }
 }
 
 - (void)showPopover:(id)sender {
-    if (self.popover.isShown || !self.statusItem.button) return;
+    FCDiagLog(@"showPopover 进入");
+    if (self.popover.isShown || !self.statusItem.button) {
+        FCDiagLog([NSString stringWithFormat:@"showPopover 提前返回 isShown=%d button=%d", self.popover.isShown, !!self.statusItem.button]);
+        return;
+    }
 
-    // 若预热窗口尚在，先把视图交还弹窗再显示，避免同一视图被两个窗口持有
-    if (self.preheatWindow) {
-        NSView *host = self.popover.contentViewController.view;
-        NSWindow *pw = self.preheatWindow;
-        if (host.superview == pw.contentView) {
-            [host removeFromSuperview];
-        }
-        [pw orderOut:nil];
-        self.preheatWindow = nil;
+    // 如果上次关闭动画尚未结束导致状态残留，先同步清理干净再打开
+    if (self.mouseInsidePopover || self.leaveCloseTimer || self.localClickMonitor) {
+        [self cancelLeaveClose];
+        [self removeClickMonitors];
+        self.mouseInsidePopover = NO;
     }
 
     // accessory 常驻程序首次弹窗前系统仍需完成一次激活，主动提前触发，
     // 把这点开销挪到动画开始之前，避免动画卡在半途。
+    FCDiagLog(@"即将 activateIgnoringOtherApps");
     [NSApp activateIgnoringOtherApps:YES];
+    FCDiagLog(@"activateIgnoringOtherApps 已返回");
 
     NSStatusBarButton *button = self.statusItem.button;
+    FCDiagLog(@"即将 showRelativeToRect");
     [self.popover showRelativeToRect:button.bounds ofView:button preferredEdge:NSRectEdgeMinY];
+    FCDiagLog(@"showRelativeToRect 已返回");
 
     // 记录弹层默认层级，用于输入时临时降低、结束后恢复置顶
     NSWindow *popoverWindow = self.popover.contentViewController.view.window;
@@ -466,6 +560,141 @@ static NSImage *FocusTomatoImage(void) {
         self.popoverBaseLevel = popoverWindow.level;
         popoverWindow.level = self.popoverBaseLevel;
         self.popoverLevelLowered = NO;
+    }
+
+    // ApplicationDefined 下系统不会自动关闭，自己监听鼠标：点弹窗外 / 移开弹窗才收起
+    self.mouseInsidePopover = NO;
+    [self installClickMonitors];
+}
+
+#pragma mark - NSPopoverDelegate：任何方式关闭都做统一清理
+
+- (void)popoverWillClose:(NSNotification *)notification {
+    FCDiagLog(@"popoverWillClose 触发（弹窗正在关闭）");
+    [self cancelLeaveClose];
+    [self removeClickMonitors];
+    self.mouseInsidePopover = NO;
+    [self setPopoverLevel:NO];
+}
+
+#pragma mark - 弹窗关闭控制（点击外部 / 鼠标移开）
+
+- (void)installClickMonitors {
+    [self removeClickMonitors];
+    __weak typeof(self) weakSelf = self;
+    // 监听本应用内的点击（菜单栏图标、弹窗内部之外的区域）
+    self.localClickMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown)
+                                                                   handler:^NSEvent *(NSEvent *event) {
+        [weakSelf handleOutsideClick:event];
+        return event;
+    }];
+    // 监听其他应用的点击（点到浏览器/桌面等）
+    self.globalClickMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown)
+                                                                      handler:^(NSEvent *event) {
+        [weakSelf handleOutsideClick:event];
+    }];
+}
+
+- (void)removeClickMonitors {
+    if (self.localClickMonitor) {
+        [NSEvent removeMonitor:self.localClickMonitor];
+        self.localClickMonitor = nil;
+    }
+    if (self.globalClickMonitor) {
+        [NSEvent removeMonitor:self.globalClickMonitor];
+        self.globalClickMonitor = nil;
+    }
+}
+
+// 实时取弹窗窗口（不依赖可能失效的 weak 缓存）
+- (NSWindow *)livePopoverWindow {
+    NSWindow *w = self.popover.contentViewController.view.window;
+    if (!w) w = self.popoverWindow;
+    return w;
+}
+
+- (BOOL)mouseInsidePopoverNow {
+    NSPoint point = [NSEvent mouseLocation];
+    NSWindow *popoverWindow = [self livePopoverWindow];
+    if (popoverWindow) {
+        NSRect frame = [popoverWindow frame];
+        frame = NSInsetRect(frame, -6, -6); // 外扩容差
+        if (NSPointInRect(point, frame)) return YES;
+    }
+    return NO;
+}
+
+// 判断点击位置是否在弹窗窗口或状态栏图标内；在则忽略，不在则关闭弹窗
+- (BOOL)clickInsidePopoverOrStatusItem:(NSEvent *)event {
+    if ([self mouseInsidePopoverNow]) return YES;
+
+    NSStatusBarButton *button = self.statusItem.button;
+    if (button && button.window) {
+        NSRect buttonFrame = [button.window convertRectToScreen:button.bounds];
+        buttonFrame = NSInsetRect(buttonFrame, -6, -6);
+        if (NSPointInRect([NSEvent mouseLocation], buttonFrame)) return YES;
+    }
+    return NO;
+}
+
+- (void)handleOutsideClick:(NSEvent *)event {
+    if (!self.popover.isShown) return;
+    if ([self clickInsidePopoverOrStatusItem:event]) return;
+    FCDiagLog(@"handleOutsideClick 判定为外部点击，准备关闭");
+    // 点到弹窗外：取消待执行的移开关闭，收起前再复核一次鼠标确实在弹窗外
+    [self cancelLeaveClose];
+    if ([self mouseInsidePopoverNow]) { FCDiagLog(@"handleOutsideClick 复核在弹窗内，撤销关闭"); return; }
+    [self closePopoverByCode];
+}
+
+// 由 FocusContainerView 的 tracking area 调用
+- (void)popoverMouseEntered {
+    self.mouseInsidePopover = YES;
+    [self cancelLeaveClose];
+}
+
+- (void)popoverMouseExited {
+    self.mouseInsidePopover = NO;
+    [self cancelLeaveClose];
+    // 关键：正在输入时（点输入框、新建事项/合集弹出模态框）窗口层级被临时降低，
+    // 这会令 tracking area 误发 mouseExited。此时绝不能触发"移开关闭"，否则
+    // 一点输入框弹窗就收起。等输入结束、层级恢复后再正常判断。
+    if (self.popoverLevelLowered) return;
+    // 鼠标移开后给一点宽限时间（避免边缘抖动误关），到点时再实时复核坐标
+    __weak typeof(self) weakSelf = self;
+    self.leaveCloseTimer = [NSTimer scheduledTimerWithTimeInterval:0.5
+                                                            repeats:NO
+                                                              block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (!strongSelf.popover.isShown) return;
+        if (strongSelf.popoverLevelLowered) return; // 输入中，不关
+        // 实时复核鼠标是否真的在弹窗外：层级/焦点变化时 tracking area 会误报 exited
+        NSPoint point = [NSEvent mouseLocation];
+        NSWindow *pw = strongSelf.popover.contentViewController.view.window;
+        if (pw && NSMouseInRect(point, [pw frame], NO)) {
+            strongSelf.mouseInsidePopover = YES; // 其实还在弹窗内，恢复状态
+            return;
+        }
+        [strongSelf closePopoverByCode];
+    }];
+}
+
+- (void)cancelLeaveClose {
+    if (self.leaveCloseTimer) {
+        [self.leaveCloseTimer invalidate];
+        self.leaveCloseTimer = nil;
+    }
+}
+
+// 统一的代码关闭入口：先清理监听与计时器，恢复层级，再关闭
+- (void)closePopoverByCode {
+    [self cancelLeaveClose];
+    [self removeClickMonitors];
+    self.mouseInsidePopover = NO;
+    [self setPopoverLevel:NO];
+    if (self.popover.isShown) {
+        [self.popover close];
     }
 }
 
@@ -477,33 +706,10 @@ static NSImage *FocusTomatoImage(void) {
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
-    // WebView 首次上屏需要完成布局与合成，放进一个几乎透明的窗口预热一次，
-    // 这样用户第一次点开弹窗时内容是现成的，不会白屏等待。
-    if (self.preheatWindow) return;
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 430, 640)
-                                                   styleMask:NSWindowStyleMaskBorderless
-                                                     backing:NSBackingStoreBuffered
-                                                        defer:NO];
-    [window setAlphaValue:0.01];
-    [window setLevel:NSNormalWindowLevel];
-    // 放在屏幕内的角落，窗口在屏幕外不会合成，起不到预热作用
-    NSRect screen = NSScreen.mainScreen.visibleFrame;
-    [window setFrameOrigin:NSMakePoint(NSMinX(screen) + 8, NSMinY(screen) + 8)];
-    NSView *host = self.popover.contentViewController.view;
-    [window.contentView addSubview:host];
-    [window makeKeyAndOrderFront:nil];
-    self.preheatWindow = window;
-
-    // 显示一小会儿让 WebView 完成首帧渲染，再隐藏窗口；视图仍留在窗口里，
-    // 这样渲染成果会被保留。用户第一次点开弹窗时 showPopover: 会把已渲染的
-    // 视图无缝接管过去，无需再走一次首次布局，消除"点下去顿一下"的感觉。
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        NSWindow *pw = strongSelf.preheatWindow;
-        if (pw == window) [pw orderOut:nil];
-    });
+    FCDiagLog(@"webView didFinishNavigation（页面加载完成）");
+    // 已移除预热窗口：把弹窗 contentView 挪到临时窗口渲染，再挪回去，
+    // 会造成首次打开时视图归属/显示状态不一致（要点好几次才弹出来）。
+    // 现在 WebView 始终只属于弹窗自己的 contentViewController，状态干净可靠。
 }
 
 - (void)quitApp:(id)sender {
