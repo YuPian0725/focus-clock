@@ -651,6 +651,10 @@ static NSImage *FocusTomatoImage(void) {
 
 - (void)handleOutsideClick:(NSEvent *)event {
     if (!self.popover.isShown) return;
+    // 输入/模态框期间窗口被临时降级，弹窗可能短暂沉到其它窗口下面，
+    // 此时用户点桌面找它会被误判为"外部点击"而收起。输入期间一律不按外部点击处理，
+    // 等 inputEnd 恢复层级后再正常响应（想主动收起可直接点菜单栏图标）。
+    if (self.popoverLevelLowered) return;
     if ([self clickInsidePopoverOrStatusItem:event]) return;
     FCDiagLog(@"handleOutsideClick 判定为外部点击，准备关闭");
     // 点到弹窗外：取消待执行的移开关闭，收起前再复核一次鼠标确实在弹窗外
@@ -666,6 +670,14 @@ static NSImage *FocusTomatoImage(void) {
 }
 
 - (void)popoverMouseExited {
+    // 第一道复核：tracking area 在焦点/窗口层级/模态框变化时会误发 mouseExited，
+    // 此时鼠标物理位置往往还在弹窗内（例如点"+事项/+合集"）。用实时坐标复核，
+    // 只要还在弹窗内就当作误报，直接忽略，绝不进入"移开关闭"流程。
+    if ([self mouseInsidePopoverNow]) {
+        self.mouseInsidePopover = YES;
+        FCDiagLog(@"popoverMouseExited 误报（鼠标仍在弹窗内），已忽略");
+        return;
+    }
     self.mouseInsidePopover = NO;
     [self cancelLeaveClose];
     // 关键：正在输入时（点输入框、新建事项/合集弹出模态框）窗口层级被临时降低，
@@ -681,13 +693,15 @@ static NSImage *FocusTomatoImage(void) {
         if (!strongSelf) return;
         if (!strongSelf.popover.isShown) return;
         if (strongSelf.popoverLevelLowered) return; // 输入中，不关
-        // 实时复核鼠标是否真的在弹窗外：层级/焦点变化时 tracking area 会误报 exited
-        NSPoint point = [NSEvent mouseLocation];
-        NSWindow *pw = strongSelf.popover.contentViewController.view.window;
-        if (pw && NSMouseInRect(point, [pw frame], NO)) {
-            strongSelf.mouseInsidePopover = YES; // 其实还在弹窗内，恢复状态
+        // 第二道复核：复用 mouseInsidePopoverNow（带 window fallback 与 6pt 容差）。
+        // 之前直接取 contentViewController.view.window，在模态框弹出/降级时会变成 nil，
+        // 导致把"鼠标其实在弹窗内"误判为窗外而收起——这是点按钮弹窗就没的根因。
+        if ([strongSelf mouseInsidePopoverNow]) {
+            strongSelf.mouseInsidePopover = YES; // 还在弹窗内，恢复状态
+            FCDiagLog(@"移开关闭 timer 复核：鼠标仍在弹窗内，取消关闭");
             return;
         }
+        FCDiagLog(@"移开关闭 timer 复核：鼠标确实在窗外，关闭");
         [strongSelf closePopoverByCode];
     }];
 }
@@ -714,7 +728,10 @@ static NSImage *FocusTomatoImage(void) {
     if (!self.popoverWindow) return;
     if (self.popoverLevelLowered == lowered) return;
     self.popoverLevelLowered = lowered;
-    self.popoverWindow.level = lowered ? NSNormalWindowLevel : (NSWindowLevel)self.popoverBaseLevel;
+    // 用 NSFloatingWindowLevel 而非 NSNormalWindowLevel：前者仍高于所有普通窗口
+    // （弹窗不会被桌面/其它 App 窗口盖住），又低于输入法候选框，候选词照样能浮在上面。
+    self.popoverWindow.level = lowered ? NSFloatingWindowLevel : (NSWindowLevel)self.popoverBaseLevel;
+    FCDiagLog([NSString stringWithFormat:@"窗口层级切换: %@ (level=%ld)", lowered ? @"降级输入" : @"恢复置顶", (long)self.popoverWindow.level]);
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
