@@ -293,6 +293,7 @@
   .sub { margin-top: 10px; font-size: 13px; color: var(--muted); }
 
   .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .controls[data-mode="up"] { grid-template-columns: repeat(4, 1fr); }
 
   .btn {
     height: 44px;
@@ -317,6 +318,13 @@
   }
 
   .btn.ghost { background: #fafbfd; }
+  .btn.stop {
+    border-color: transparent;
+    background: #2f9e6b;
+    color: #fff;
+    box-shadow: 0 8px 20px rgba(47, 158, 107, 0.22);
+  }
+  .btn.stop:hover:not(:disabled) { box-shadow: 0 10px 22px rgba(47, 158, 107, 0.3); }
   .btn:disabled { opacity: 0.42; cursor: not-allowed; box-shadow: none; }
 
   .message {
@@ -607,10 +615,11 @@
             </div>
           </div>
 
-          <div class="controls">
+          <div class="controls" id="controls" data-mode="down">
             <button class="btn primary" id="startBtn" type="button">开始</button>
             <button class="btn" id="pauseBtn" type="button" disabled>暂停</button>
             <button class="btn ghost" id="resetBtn" type="button">重置</button>
+            <button class="btn stop" id="stopBtn" type="button" hidden>终止</button>
           </div>
 
           <p class="message" id="message" aria-live="polite">准备开始一轮专注</p>
@@ -782,9 +791,11 @@
     modeSwitch: document.getElementById('modeSwitch'),
     timerWrap: document.getElementById('timerWrap'),
     ringProgress: document.getElementById('ringProgress'),
+    controls: document.getElementById('controls'),
     startBtn: document.getElementById('startBtn'),
     pauseBtn: document.getElementById('pauseBtn'),
     resetBtn: document.getElementById('resetBtn'),
+    stopBtn: document.getElementById('stopBtn'),
     message: document.getElementById('message'),
     hint: document.getElementById('hint'),
     focusMin: document.getElementById('focusMin'),
@@ -995,9 +1006,15 @@
   var cycle = 0;
   var totalMs = settings.focus * 60000;
   var remainingMs = totalMs;
-  var endAt = null;
+  var endAt = null;          // 倒计时结束时刻
   var running = false;
   var timerId = null;
+
+  // 正计时专用状态：无上限，从 0 累加。upBaseMs 是暂停时锁定的已累计时长，
+  // upStartAt 是本段开始时刻；运行中 累计 = upBaseMs + (now - upStartAt)。
+  var elapsedMs = 0;
+  var upBaseMs = 0;
+  var upStartAt = null;
   var audioCtx = null;
   var message = '准备开始一轮专注';
   var lastMenuPayload = '';
@@ -1278,6 +1295,14 @@
   }
 
   function applyImportedData(incoming) {
+    // 导入会重算数据，先停掉正在进行的计时并归零，避免状态错乱
+    stopLoop();
+    running = false;
+    endAt = null;
+    upStartAt = null;
+    upBaseMs = 0;
+    elapsedMs = 0;
+
     var sessionMap = {};
     data.sessions.forEach(function (s) { sessionMap[s.id] = s; });
     incoming.sessions.forEach(function (s) {
@@ -1349,6 +1374,15 @@
     return result;
   };
 
+  // 把毫秒格式化为 mm:ss；超过 60 分钟时分钟数自然增长（如 75:30）。
+  function formatClock(ms, roundUp) {
+    var total = Math.max(0, Math.round(ms / 1000));
+    if (roundUp) total = Math.ceil(Math.max(0, ms) / 1000);
+    var mm = String(Math.floor(total / 60)).padStart(2, '0');
+    var ss = String(total % 60).padStart(2, '0');
+    return mm + ':' + ss;
+  }
+
   function formatCompact(ms) {
     var minutes = Math.round(ms / 60000);
     if (minutes < 60) return minutes + ' 分钟';
@@ -1398,15 +1432,13 @@
   function renderTimer() {
     checkNewDay();
 
-    // 倒计时显示“还剩多少”，正计时显示“已经过了多少”。
-    // 底层仍以 remainingMs 倒计时驱动，正计时只是显示层换算，统计/奖励逻辑不动。
+    // 倒计时显示“还剩多少”（向上取整）；正计时显示“已经过了多少”（向下取整，无上限）。
     var isUp = data.countMode === 'up';
-    var shownMs = isUp ? Math.max(0, totalMs - remainingMs) : remainingMs;
-    var seconds = Math.ceil(shownMs / 1000);
-    var mm = String(Math.floor(seconds / 60)).padStart(2, '0');
-    var ss = String(seconds % 60).padStart(2, '0');
-    var timeText = mm + ':' + ss;
-    var progress = Math.min(1, Math.max(0, (isUp ? shownMs : remainingMs) / totalMs));
+    var timeText = isUp ? formatClock(elapsedMs, false) : formatClock(remainingMs, true);
+    // 正计时环：距离收获下一个小番茄的进度（每小时一圈），无上限也能持续转。
+    var progress = isUp
+      ? (tomatoInfo().progressMs + elapsedMs) % HOUR_MS / HOUR_MS
+      : Math.min(1, Math.max(0, remainingMs / totalMs));
     var today = statsOf(sessionsInRange(startOfToday()));
 
     setText(el.time, timeText);
@@ -1432,6 +1464,16 @@
     setText(el.message, message);
     if (el.startBtn.disabled !== running) el.startBtn.disabled = running;
     if (el.pauseBtn.disabled !== !running) el.pauseBtn.disabled = !running;
+
+    // 终止按钮只在正计时出现；累计时长为 0 时不可点
+    if (el.controls && el.controls.dataset.mode !== data.countMode) {
+      el.controls.dataset.mode = data.countMode;
+    }
+    if (el.stopBtn) {
+      if (el.stopBtn.hidden !== !isUp) el.stopBtn.hidden = !isUp;
+      var stopDisabled = isUp && Math.round(elapsedMs) < 1000;
+      if (el.stopBtn.disabled !== stopDisabled) el.stopBtn.disabled = stopDisabled;
+    }
 
     el.ringProgress.style.strokeDashoffset = String(RING_C * (1 - progress));
     renderHint();
@@ -1676,12 +1718,19 @@
     }, delay);
   }
 
+  var isUpMode = function () { return data.countMode === 'up'; };
+
   function tick() {
     if (!running) return;
-    remainingMs = Math.max(0, endAt - Date.now());
-    if (remainingMs <= 0) {
-      finish();
-      return;
+    if (isUpMode()) {
+      // 正计时无上限：累计 = 暂停时锁定值 + 本段已经过时间
+      elapsedMs = upBaseMs + (Date.now() - upStartAt);
+    } else {
+      remainingMs = Math.max(0, endAt - Date.now());
+      if (remainingMs <= 0) {
+        finish();
+        return;
+      }
     }
     renderTimer();
   }
@@ -1690,8 +1739,13 @@
     if (running) return;
     ensureAudio();
     running = true;
-    endAt = Date.now() + remainingMs;
-    message = phase === 'focus' ? '专注中，保持节奏' : '休息中，放松一下';
+    if (isUpMode()) {
+      upStartAt = Date.now();
+      message = '正计时中，随时可暂停或终止';
+    } else {
+      endAt = Date.now() + remainingMs;
+      message = phase === 'focus' ? '专注中，保持节奏' : '休息中，放松一下';
+    }
     stopLoop();
     tick();
     if (running) scheduleTick();
@@ -1699,9 +1753,15 @@
 
   function pauseTimer() {
     if (!running) return;
-    remainingMs = Math.max(0, endAt - Date.now());
+    if (isUpMode()) {
+      elapsedMs = upBaseMs + (Date.now() - upStartAt);
+      upBaseMs = elapsedMs;
+      upStartAt = null;
+    } else {
+      remainingMs = Math.max(0, endAt - Date.now());
+      endAt = null;
+    }
     running = false;
-    endAt = null;
     stopLoop();
     message = '已暂停，点“开始”继续';
     renderTimer();
@@ -1711,9 +1771,61 @@
     stopLoop();
     running = false;
     endAt = null;
-    totalMs = durationFor(phase);
-    remainingMs = totalMs;
+    if (isUpMode()) {
+      elapsedMs = 0;
+      upBaseMs = 0;
+      upStartAt = null;
+    } else {
+      totalMs = durationFor(phase);
+      remainingMs = totalMs;
+    }
     message = '已重置当前计时';
+    renderTimer();
+  }
+
+  // 正计时终止：把本次累计时长记为一次专注，然后归零。
+  function stopUpTimer() {
+    if (!isUpMode()) return;
+    if (running) {
+      elapsedMs = upBaseMs + (Date.now() - upStartAt);
+      upBaseMs = elapsedMs;
+      upStartAt = null;
+    }
+    running = false;
+    stopLoop();
+
+    var focusMs = Math.round(elapsedMs);
+    if (focusMs >= 1000) {
+      var task = findTask(data.activeTaskId);
+      var collection = task ? findCollection(task.collectionId) : null;
+      var before = tomatoInfo().count;
+
+      data.sessions.push({
+        id: uid(),
+        taskId: task ? task.id : 'general',
+        taskName: task ? task.name : '通用专注',
+        collectionName: collection ? collection.name : '通用',
+        color: task && validColor(task.color) ? task.color : GENERAL_COLOR,
+        endedAt: Date.now(),
+        durationMs: focusMs
+      });
+      if (data.sessions.length > 2000) data.sessions = data.sessions.slice(-2000);
+
+      var reward = tomatoInfo().count - before;
+      playChime();
+      save();
+      renderStats();
+      renderGarden();
+
+      var rewardText = reward > 0 ? ' 收获 ' + reward + ' 个小番茄！' : '';
+      message = '已记录本次专注 ' + formatClock(focusMs) + rewardText;
+    } else {
+      message = '时长不足 1 秒，未记录';
+    }
+
+    elapsedMs = 0;
+    upBaseMs = 0;
+    upStartAt = null;
     renderTimer();
   }
 
@@ -2074,17 +2186,29 @@
   el.startBtn.addEventListener('click', startTimer);
   el.pauseBtn.addEventListener('click', pauseTimer);
   el.resetBtn.addEventListener('click', resetTimer);
+  el.stopBtn.addEventListener('click', stopUpTimer);
 
   el.modeSwitch.addEventListener('click', function (event) {
     var button = event.target.closest('button[data-mode]');
     if (!button) return;
     var mode = normalizeCountMode(button.dataset.mode);
     if (mode === data.countMode) return;
+
+    // 切换模式前先停掉当前计时并清零两套状态，避免互相串味
+    stopLoop();
+    running = false;
+    endAt = null;
+    upStartAt = null;
+    upBaseMs = 0;
+    elapsedMs = 0;
+    totalMs = durationFor(phase);
+    remainingMs = totalMs;
+
     data.countMode = mode;
     save();
     message = mode === 'up'
-      ? '已切换为正计时，显示已专注时长'
-      : '已切换为倒计时，显示剩余时长';
+      ? '正计时模式：点击开始，随时可暂停或终止'
+      : '倒计时模式：显示剩余时长';
     renderTimer();
   });
 
