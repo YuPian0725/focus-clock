@@ -325,6 +325,8 @@
     box-shadow: 0 8px 20px rgba(47, 158, 107, 0.22);
   }
   .btn.stop:hover:not(:disabled) { box-shadow: 0 10px 22px rgba(47, 158, 107, 0.3); }
+  .btn.danger { border-color: transparent; background: #e2574c; color: #fff; box-shadow: 0 8px 20px rgba(226, 87, 76, 0.22); }
+  .btn.danger:hover:not(:disabled) { box-shadow: 0 10px 22px rgba(226, 87, 76, 0.3); }
   .btn:disabled { opacity: 0.42; cursor: not-allowed; box-shadow: none; }
 
   .message {
@@ -845,6 +847,7 @@
   var modalMode = '';
   var selectedColor = PALETTE[0];
   var colorTaskId = '';
+  var modalTargetId = ''; // 重命名/删除模态框操作的对象 id
 
   function dateKey(d) {
     d = d || new Date();
@@ -1912,6 +1915,7 @@
     el.modalTitle.textContent = title;
     el.modalBody.innerHTML = bodyHtml;
     el.modalOk.textContent = okText || '保存';
+    el.modalOk.classList.remove('danger');
     el.modalBackdrop.hidden = false;
   }
 
@@ -2028,6 +2032,37 @@
     bindSwatches('colorSwatches', 'editSwatchName');
   }
 
+  // 网页自建的重命名弹窗：替代菜单栏 WKWebView 不支持的 window.prompt
+  function openRenameModal(kind, id, currentName) {
+    var isCollection = kind === 'rename-col';
+    modalMode = kind;
+    modalTargetId = id;
+    setModal(
+      isCollection ? '重命名合集' : '重命名事项',
+      '<label class="modal-field">' + (isCollection ? '合集名称' : '事项名称') +
+        '<input id="renameInput" type="text" maxlength="40" /></label>' +
+      '<p class="modal-error" id="modalError"></p>',
+      '保存'
+    );
+    var input = document.getElementById('renameInput');
+    input.value = currentName || '';
+    input.focus();
+    input.select();
+  }
+
+  // 网页自建的确认弹窗：替代菜单栏 WKWebView 不支持的 window.confirm
+  function openConfirmModal(kind, id, text) {
+    modalMode = kind;
+    modalTargetId = id;
+    setModal(
+      kind === 'delete-col' ? '删除合集' : '删除事项',
+      '<p class="modal-note">' + escapeHtml(text) + '</p>' +
+      '<p class="modal-error" id="modalError"></p>',
+      '删除'
+    );
+    el.modalOk.classList.add('danger');
+  }
+
   function saveTaskModal() {
     var name = document.getElementById('newTaskName').value.trim();
     if (!name) return showModalError('请输入事项名称');
@@ -2093,6 +2128,80 @@
     if (modalMode === 'task') return saveTaskModal();
     if (modalMode === 'collection') return saveCollectionModal();
     if (modalMode === 'color') return saveColorModal();
+    if (modalMode === 'rename-task') return saveRenameTaskModal();
+    if (modalMode === 'rename-col') return saveRenameCollectionModal();
+    if (modalMode === 'delete-task') return doDeleteTask();
+    if (modalMode === 'delete-col') return doDeleteCollection();
+    closeModal();
+  }
+
+  function saveRenameTaskModal() {
+    var task = findTask(modalTargetId);
+    if (!task) return closeModal();
+    var name = document.getElementById('renameInput').value.trim();
+    if (!name) return showModalError('请输入事项名称');
+    if (data.tasks.some(function (t) {
+      return t.id !== task.id && t.collectionId === task.collectionId && t.name === name;
+    })) return showModalError('该合集下已有同名事项');
+
+    task.name = name;
+    data.sessions.forEach(function (s) {
+      if (s.taskId === task.id) s.taskName = name;
+    });
+    save();
+    renderAll();
+    closeModal();
+    message = '事项已重命名为：' + name;
+    renderTimer();
+  }
+
+  function saveRenameCollectionModal() {
+    var collection = findCollection(modalTargetId);
+    if (!collection || collection.id === 'default') return closeModal();
+    var name = document.getElementById('renameInput').value.trim();
+    if (!name) return showModalError('请输入合集名称');
+    if (data.collections.some(function (c) { return c.id !== collection.id && c.name === name; })) {
+      return showModalError('同名合集已存在');
+    }
+
+    collection.name = name;
+    var taskIds = data.tasks.filter(function (t) { return t.collectionId === collection.id; })
+      .map(function (t) { return t.id; });
+    data.sessions.forEach(function (s) {
+      if (taskIds.indexOf(s.taskId) !== -1) s.collectionName = name;
+    });
+    save();
+    renderAll();
+    closeModal();
+  }
+
+  function doDeleteTask() {
+    var id = modalTargetId;
+    if (!findTask(id)) return closeModal();
+    data.tasks = data.tasks.filter(function (t) { return t.id !== id; });
+    if (data.activeTaskId === id) data.activeTaskId = '';
+    save();
+    renderAll();
+    closeModal();
+    message = '事项已删除';
+    renderTimer();
+  }
+
+  function doDeleteCollection() {
+    var id = modalTargetId;
+    var collection = findCollection(id);
+    if (!collection || id === 'default') return closeModal();
+    var movedIds = data.tasks.filter(function (t) { return t.collectionId === id; })
+      .map(function (t) { return t.id; });
+    data.tasks.forEach(function (t) {
+      if (t.collectionId === id) t.collectionId = 'default';
+    });
+    data.sessions.forEach(function (s) {
+      if (movedIds.indexOf(s.taskId) !== -1) s.collectionName = '默认合集';
+    });
+    data.collections = data.collections.filter(function (c) { return c.id !== id; });
+    save();
+    renderAll();
     closeModal();
   }
 
@@ -2119,70 +2228,27 @@
     if (act === 'rename-col') {
       var collection = findCollection(id);
       if (!collection || collection.id === 'default') return;
-      var newCollectionName = window.prompt('重命名合集', collection.name);
-      if (newCollectionName === null) return;
-      newCollectionName = newCollectionName.trim();
-      if (!newCollectionName) return;
-      if (data.collections.some(function (c) { return c.id !== id && c.name === newCollectionName; })) return;
-
-      collection.name = newCollectionName;
-      var taskIds = data.tasks.filter(function (t) { return t.collectionId === id; })
-        .map(function (t) { return t.id; });
-      data.sessions.forEach(function (s) {
-        if (taskIds.indexOf(s.taskId) !== -1) s.collectionName = newCollectionName;
-      });
-      save();
-      renderAll();
-      return;
+      return openRenameModal('rename-col', id, collection.name);
     }
 
     if (act === 'delete-col') {
       var collectionToDelete = findCollection(id);
       if (!collectionToDelete || id === 'default') return;
-      if (!window.confirm('删除合集「' + collectionToDelete.name + '」？其中的事项会移动到默认合集，历史统计不会丢失。')) return;
-
-      var movedIds = data.tasks.filter(function (t) { return t.collectionId === id; })
-        .map(function (t) { return t.id; });
-      data.tasks.forEach(function (t) {
-        if (t.collectionId === id) t.collectionId = 'default';
-      });
-      data.sessions.forEach(function (s) {
-        if (movedIds.indexOf(s.taskId) !== -1) s.collectionName = '默认合集';
-      });
-      data.collections = data.collections.filter(function (c) { return c.id !== id; });
-      save();
-      renderAll();
-      return;
+      return openConfirmModal('delete-col', id,
+        '删除合集「' + collectionToDelete.name + '」？其中的事项会移动到默认合集，历史统计不会丢失。');
     }
 
     if (act === 'rename-task') {
       var taskToRename = findTask(id);
       if (!taskToRename) return;
-      var newTaskName = window.prompt('重命名事项', taskToRename.name);
-      if (newTaskName === null) return;
-      newTaskName = newTaskName.trim();
-      if (!newTaskName) return;
-      if (data.tasks.some(function (t) {
-        return t.id !== id && t.collectionId === taskToRename.collectionId && t.name === newTaskName;
-      })) return;
-
-      taskToRename.name = newTaskName;
-      data.sessions.forEach(function (s) {
-        if (s.taskId === id) s.taskName = newTaskName;
-      });
-      save();
-      renderAll();
-      return;
+      return openRenameModal('rename-task', id, taskToRename.name);
     }
 
     if (act === 'delete-task') {
       var taskToDelete = findTask(id);
       if (!taskToDelete) return;
-      if (!window.confirm('删除事项「' + taskToDelete.name + '」？历史统计会保留原名称和颜色。')) return;
-      data.tasks = data.tasks.filter(function (t) { return t.id !== id; });
-      if (data.activeTaskId === id) data.activeTaskId = '';
-      save();
-      renderAll();
+      return openConfirmModal('delete-task', id,
+        '删除事项「' + taskToDelete.name + '」？历史统计会保留原名称和颜色。');
     }
   }
 
@@ -2266,8 +2332,8 @@
       if (result.ok) {
         message = '数据已合并：现有 ' + result.now + ' 条专注记录';
       } else {
-        window.alert('导入失败：请选择由专注钟导出的 JSON 数据文件。');
-        message = '导入失败：文件格式不正确';
+        // 菜单栏 WKWebView 不支持 window.alert，仅用页面内消息栏提示
+        message = '导入失败：请选择由专注钟导出的 JSON 数据文件';
       }
       renderTimer();
     };
@@ -2290,7 +2356,13 @@
     if (event.target === el.modalBackdrop) closeModal();
   });
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape' && !el.modalBackdrop.hidden) closeModal();
+    if (el.modalBackdrop.hidden) return;
+    if (event.key === 'Escape') { closeModal(); return; }
+    // 重命名/新建输入框里按回车直接确认，和点"保存"一致
+    if (event.key === 'Enter' && event.target.tagName === 'INPUT') {
+      event.preventDefault();
+      confirmModal();
+    }
   });
 
   var inputActive = false;
